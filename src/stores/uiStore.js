@@ -6,9 +6,13 @@ const getInitialTheme = () =>
     : 'light';
 
 export const useUiStore = create((set) => ({
-  /** 'hr' | 'leader' — 헤더 역할 전환 */
+  /** 'hr' | 'leader' — 업무 화면(채용·수습평가·오프보딩) 역할 */
   role: 'hr',
   setRole: (role) => set({ role }),
+
+  /** 'hr' | 'newhire' — 온보딩 화면 역할 (업무 역할과 별도로 유지) */
+  onboardingRole: 'hr',
+  setOnboardingRole: (onboardingRole) => set({ onboardingRole }),
 
   theme: getInitialTheme(),
   toggleTheme: () =>

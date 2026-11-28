@@ -4,19 +4,22 @@ import { IconButton } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { PrivacyChip } from '@/components/ai/PrivacyNotice';
 import { useUiStore } from '@/stores/uiStore';
-import { ROLES } from '@/lib/constants';
-
-const ROLE_OPTIONS = Object.entries(ROLES).map(([value, r]) => ({ value, label: r.label }));
+import { ROLE_SCOPES } from '@/lib/constants';
 
 /**
  * @param {{ title: string, description?: string, privacy?: string,
- *   back?: { to: string, label: string }, scope?: string }} props
+ *   back?: { to: string, label: string }, scope?: string, roleScope?: 'work'|'onboarding' }} props
  * back: 하위 화면의 상위 이동 링크 (예: ← 온보딩 / 타이틀)
  * scope: 전용 화면 표시 칩 (예: 'HR 담당자 전용') — privacy 칩 대신 표시
+ * roleScope: 역할 전환 칩 종류 ('work' | 'onboarding'), 미지정 시 칩 숨김
  */
-export function Header({ title, description, privacy, back, scope }) {
-  const role = useUiStore((s) => s.role);
-  const setRole = useUiStore((s) => s.setRole);
+export function Header({ title, description, privacy, back, scope, roleScope }) {
+  const roleConfig = ROLE_SCOPES[roleScope];
+  const role = useUiStore((s) => (roleConfig ? s[roleConfig.stateKey] : null));
+  const setRole = useUiStore((s) => (roleConfig ? s[roleConfig.setterKey] : null));
+  const roleOptions = roleConfig
+    ? Object.entries(roleConfig.roles).map(([value, r]) => ({ value, label: r.label }))
+    : [];
   const theme = useUiStore((s) => s.theme);
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const setSidebarOpen = useUiStore((s) => s.setSidebarOpen);
@@ -70,7 +73,9 @@ export function Header({ title, description, privacy, back, scope }) {
             </span>
           )
         )}
-        <SegmentedControl label="역할 전환" options={ROLE_OPTIONS} value={role} onChange={setRole} />
+        {roleConfig && (
+          <SegmentedControl label="역할 전환" options={roleOptions} value={role} onChange={setRole} />
+        )}
         <IconButton
           icon={theme === 'dark' ? Sun : Moon}
           label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}

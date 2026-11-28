@@ -8,9 +8,27 @@ export const RECORD_STATUS = {
   REJECTED: { label: '반려', tone: 'error' },
 };
 
+/** 업무 화면(채용·수습평가·오프보딩) 역할 */
 export const ROLES = {
   hr: { label: 'HR 담당자' },
   leader: { label: '현업 리더' },
+};
+
+/** 온보딩 화면 역할 */
+export const ONBOARDING_ROLES = {
+  hr: { label: 'HR 담당자' },
+  newhire: { label: '신규 입사자' },
+};
+
+/**
+ * 라우트 handle.roleScope → 헤더 역할 전환 칩 구성
+ * - 'work': HR 담당자 | 현업 리더
+ * - 'onboarding': HR 담당자 | 신규 입사자
+ * - 미지정: 역할에 따라 화면이 달라지지 않으므로 칩 숨김
+ */
+export const ROLE_SCOPES = {
+  work: { roles: ROLES, stateKey: 'role', setterKey: 'setRole' },
+  onboarding: { roles: ONBOARDING_ROLES, stateKey: 'onboardingRole', setterKey: 'setOnboardingRole' },
 };
 
 export const MISSIONS = [

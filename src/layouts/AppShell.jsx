@@ -53,6 +53,7 @@ export default function AppShell() {
           privacy={handle.privacy}
           back={handle.back}
           scope={handle.scope}
+          roleScope={handle.roleScope}
         />
         <main className="min-w-0 flex-1 p-6">
           <Outlet />
