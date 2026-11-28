@@ -47,7 +47,13 @@ export default function AppShell() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={handle.title} description={handle.description} privacy={handle.privacy} />
+        <Header
+          title={handle.title}
+          description={handle.description}
+          privacy={handle.privacy}
+          back={handle.back}
+          scope={handle.scope}
+        />
         <main className="min-w-0 flex-1 p-6">
           <Outlet />
         </main>
