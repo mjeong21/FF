@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Bot, ChevronRight, Eye, Forward, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { simulateAi } from '@/lib/api';
 import { computeHires, useOnboardingStore } from '@/stores/onboardingStore';
+import { useUiStore } from '@/stores/uiStore';
 import { Button } from '@/components/ui/Button';
 import { Badge, StatusPill } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
@@ -18,8 +19,14 @@ export default function OnboardingPage() {
   );
 }
 
+/**
+ * 역할별 화면
+ * - HR 담당자: 입사자 화면 미리보기 + HR 담당자 화면(하위 화면 이동 카드)
+ * - 신규 입사자: 본인 온보딩 화면(도우미 챗봇 + 체크리스트)만 표시
+ */
 function Onboarding() {
   const hire = useOnboardingStore((s) => s.hire);
+  const isHr = useUiStore((s) => s.onboardingRole) === 'hr';
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,18 +35,24 @@ function Onboarding() {
           <h2 className="type-headline-lg text-on-surface">
             {hire.name} 님의 온보딩 · 입사 <span className="tabular-nums">{hire.day}</span>일차
           </h2>
-          <p className="type-body-sm text-on-surface-variant">입사자가 보는 화면 (내용은 예시)</p>
+          <p className="type-body-sm text-on-surface-variant">
+            {isHr
+              ? '입사자가 보는 화면 (내용은 예시)'
+              : '궁금한 점은 온보딩 도우미에게 물어보고, 1주차 체크리스트를 완료해 주세요.'}
+          </p>
         </div>
-        <StatusPill tone="info" icon={Eye}>
-          입사자 화면 미리보기
-        </StatusPill>
+        {isHr && (
+          <StatusPill tone="info" icon={Eye}>
+            입사자 화면 미리보기
+          </StatusPill>
+        )}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
         <HelperChat />
         <div className="flex flex-col gap-6 xl:col-span-5">
           <WeeklyChecklist />
-          <HrPanel />
+          {isHr && <HrPanel />}
         </div>
       </div>
     </div>

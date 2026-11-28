@@ -12,8 +12,8 @@ export function OnboardingBoundary({ hrOnly = false, children }) {
   const query = useOnboarding();
   const initialized = useOnboardingStore((s) => s.initialized);
   const init = useOnboardingStore((s) => s.init);
-  const role = useUiStore((s) => s.role);
-  const setRole = useUiStore((s) => s.setRole);
+  const role = useUiStore((s) => s.onboardingRole);
+  const setRole = useUiStore((s) => s.setOnboardingRole);
 
   useEffect(() => {
     if (query.data) init(query.data);
@@ -28,7 +28,7 @@ export function OnboardingBoundary({ hrOnly = false, children }) {
         <EmptyState
           icon={Lock}
           title="HR 담당자 전용 화면입니다"
-          description="입사자 질문, 진행률 등 민감한 온보딩 운영 정보는 HR 담당자만 볼 수 있습니다."
+          description="입사자 질문, 진행률 등 온보딩 운영 정보는 HR 담당자만 볼 수 있습니다. 신규 입사자 화면에서는 표시되지 않습니다."
           action={<Button onClick={() => setRole('hr')}>HR 담당자로 전환</Button>}
         />
       </Card>
