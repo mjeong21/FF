@@ -60,7 +60,6 @@ export const router = createBrowserRouter([
               title: '답하지 못한 질문과 답 등록',
               back: { to: '/onboarding', label: '온보딩' },
               scope: 'HR 담당자 전용',
-              roleScope: 'onboarding',
             },
           },
           {
@@ -70,7 +69,6 @@ export const router = createBrowserRouter([
               title: '입사자별 진행률',
               back: { to: '/onboarding', label: '온보딩' },
               scope: 'HR 담당자 전용',
-              roleScope: 'onboarding',
             },
           },
           {
@@ -80,7 +78,6 @@ export const router = createBrowserRouter([
               title: '자주 묻는 질문 순위',
               back: { to: '/onboarding', label: '온보딩' },
               scope: 'HR 담당자 전용',
-              roleScope: 'onboarding',
             },
           },
         ],
