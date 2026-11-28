@@ -23,7 +23,7 @@
 
 | 영역 | 선택 | 비고 |
 |---|---|---|
-| 빌드 | **Vite** | `npm create vite@latest` → React + JavaScript 템플릿 |
+| 빌드 | **Vite 6** | 현재 개발 환경 Node 20.12 호환 버전으로 고정 (Vite 7+/React Router 8/MSW 3은 Node ≥20.19~22 필요). Node 업그레이드 시 상향 가능 |
 | UI | **React 19** + **JavaScript (JSX)** | TypeScript 사용 안 함. 필요한 곳은 JSDoc으로 타입 힌트 |
 | 스타일 | **Tailwind CSS v4** (`@tailwindcss/vite`) | 디자인 토큰은 CSS 변수 + `@theme`로 정의 (§4) |
 | 라우팅 | **React Router v7** (`react-router`) | 라이브러리 모드, `createBrowserRouter` |
@@ -32,24 +32,23 @@
 | 폼 | **React Hook Form** + **Zod** | 검증 스키마는 Zod |
 | 접근성 프리미티브 | **Radix UI** (Dialog, DropdownMenu, Tabs, Tooltip, Popover, Checkbox) | 스타일 없이 동작만 사용, 스타일은 Tailwind |
 | 아이콘 | **lucide-react** | 기본 크기 16/20px, `strokeWidth={1.75}` |
-| 차트 | **Recharts** | KPI/추이 차트. 색상은 토큰만 사용 |
+| 차트 | 자체 HTML 컴포넌트 (`components/charts/`) | 현재 막대형만 필요해 Recharts 미도입. 추이(라인) 차트가 필요해지면 Recharts 도입. 색상은 `--chart-*` 토큰만 사용 (§4.5) |
 | 유틸 | **clsx** + **tailwind-merge** → `cn()` | 클래스 병합 |
 | 날짜 | **date-fns** | 표시 형식은 `YYYY.MM.DD` 고정 (§9) |
-| 목업 API | **MSW (Mock Service Worker)** | 백엔드 없이 개발, 실제 API로 교체 용이 |
+| 목업 API | **MSW 2 (Mock Service Worker)** | 백엔드 없이 개발, 실제 API로 교체 용이. `VITE_USE_MOCKS=false` 로 해제 |
 | 품질 | ESLint (flat config) + Prettier + `prettier-plugin-tailwindcss` | 클래스 자동 정렬 |
 | 테스트 | Vitest + React Testing Library | 핵심 컴포넌트·유틸 위주 |
 
 ### 설치 명령 (참고)
 
 ```bash
-npm create vite@latest . -- --template react
-npm i react-router @tanstack/react-query zustand react-hook-form zod @hookform/resolvers \
-      @radix-ui/react-dialog @radix-ui/react-dropdown-menu @radix-ui/react-tabs \
-      @radix-ui/react-tooltip @radix-ui/react-popover @radix-ui/react-checkbox \
-      lucide-react recharts clsx tailwind-merge date-fns
-npm i -D tailwindcss @tailwindcss/vite msw prettier prettier-plugin-tailwindcss \
-      vitest @testing-library/react @testing-library/jest-dom jsdom
+npm install        # package.json 기준 설치
+npm run dev        # 개발 서버 (MSW 목업 자동 시작)
+npm run build && npm run preview
 ```
+
+- 현재 설치된 Radix 패키지: `react-dialog`, `react-tooltip`. Tabs·DropdownMenu·Checkbox 등은 필요해질 때 추가
+- 테스트(Vitest/RTL)와 ESLint 설정은 아직 미구성
 
 ---
 
@@ -60,26 +59,28 @@ src/
 ├─ main.jsx                 # 엔트리: QueryClientProvider, RouterProvider, MSW 시작
 ├─ index.css                # Tailwind import + 디자인 토큰 (§4)
 ├─ app/
-│  ├─ router.jsx            # 라우트 정의
-│  └─ providers.jsx
+│  └─ router.jsx            # 라우트 정의 + 페이지 메타(handle)
 ├─ layouts/
 │  └─ AppShell.jsx          # Sidebar + Header + <main> (§6)
 ├─ components/
-│  ├─ ui/                   # 디자인 시스템 프리미티브 (Button, Badge, Card, Table, Tabs, Input, Dialog …)
-│  ├─ ai/                   # AiDraftPanel, AiBadge, EvidenceList, HumanReviewPanel, PrivacyNotice
-│  └─ shell/                # Sidebar, Header, NavItem, UserMenu
+│  ├─ ui/                   # Button, Badge/StatusPill, Card/KpiCard, Table, Field, SegmentedControl, Dialog, Tooltip, States, Toaster
+│  ├─ ai/                   # AiDraftPanel/EvidenceItem, HumanReviewPanel, PrivacyNotice/PrivacyChip
+│  ├─ charts/               # StackedBarChart, BarList
+│  └─ shell/                # Sidebar, Header
 ├─ features/                # 도메인별 화면 (§10)
-│  ├─ dashboard/
+│  ├─ overview/
 │  ├─ recruiting/
+│  ├─ onboarding/
 │  ├─ probation/
 │  ├─ one-on-one/
 │  └─ offboarding/
 ├─ lib/
-│  ├─ cn.js                 # clsx + tailwind-merge
+│  ├─ api.js                # fetchJson + 미션별 useQuery 훅
+│  ├─ cn.js                 # clsx + tailwind-merge (type-* 그룹 등록)
 │  ├─ format.js             # 날짜/숫자/퍼센트 포맷터
-│  └─ constants.js          # 상태 enum, 라벨 맵
-├─ mocks/                   # MSW handlers + fixture 데이터
-└─ stores/                  # Zustand 스토어
+│  └─ constants.js          # 상태 enum, 역할, 라벨 맵
+├─ mocks/                   # MSW handlers + data/*.js fixture
+└─ stores/                  # uiStore(역할·테마·사이드바), toastStore
 ```
 
 - 파일명: 컴포넌트 `PascalCase.jsx`, 그 외 `camelCase.js`
@@ -94,9 +95,10 @@ src/
 
 - **모든 색·폰트·반경·모션은 토큰으로만 사용한다.** 임의 HEX (`bg-[#022448]`) 및 Tailwind 기본 팔레트(`bg-blue-500`, `text-gray-600` 등) **사용 금지**.
 - 라이트/다크 테마는 CSS 변수 교체 방식. `<html class="dark">` 토글.
-- 시맨틱 색(`success`, `warning`, `info`, `ai`)은 라이트/다크 공통값.
+- 시맨틱 색(`success`, `warning`, `info`, `ai`)도 CSS 변수로 정의한다. 라이트는 디자인 시스템 원문 값, **다크는 대비 보정값**을 사용한다 (원문 값은 다크 배경에서 컨테이너가 밝게 떠서 본문이 읽히지 않음 — §12).
+- **실제 기준은 [`src/index.css`](src/index.css)** 이다. 아래 4.2는 초기 설계 스냅샷이며, 이후 추가된 토큰(다크 시맨틱 보정, `--chart-*`, `animate-surface-enter`)은 index.css를 따른다.
 
-### 4.2 `src/index.css`
+### 4.2 `src/index.css` (초기 스냅샷)
 
 ```css
 @import "tailwindcss";
@@ -273,6 +275,20 @@ src/
 
 > ⚠️ Tailwind 기본 `rounded`(접미사 없음), `shadow`, `shadow-md` 이상, `bg-gradient-*`, `backdrop-blur-*` 사용 금지.
 
+### 4.5 차트 색상 (`--chart-1..3`)
+
+디자인 시스템에 카테고리 팔레트가 없어 추가했다. **상태색(success/warning/error/info)과 `ai`는 차트 시리즈 색으로 쓰지 않는다** (상태 의미와 혼동).
+
+| 토큰 | 라이트 | 다크 | 용도 |
+|---|---|---|---|
+| `chart-1` | `#2A5BA8` | `#3A6BC0` | 1번 시리즈 / 단일 시리즈 막대 |
+| `chart-2` | `#B87714` | `#D08C2A` | 2번 시리즈 |
+| `chart-3` | `#5B8DE0` | `#6F9AE6` | 3번 시리즈 |
+
+- 순서 고정(재정렬·순환 금지). 비슷한 파랑 둘(1·3)이 붙지 않도록 2번에 주황을 둔다.
+- 색약 시뮬레이션·대비 검증 통과(라이트 #FFFFFF, 다크 #0D0E11 기준). 시리즈를 늘리면 재검증한다.
+- 차트에는 범례, 호버/포커스 툴팁, 표 보기 전환을 함께 제공한다 (`StackedBarChart`).
+
 ---
 
 ## 5. 간격 & 그리드
@@ -299,28 +315,32 @@ Tailwind 기본 스페이싱(1 = 4px)이 디자인 시스템 4/8px 리듬과 일
 ┌──────────────┬──────────────────────────────────────────────┐
 │              │ Header (64px, sticky)                         │
 │   Sidebar    ├──────────────────────────────────────────────┤
-│   (240px,    │ Main (fluid, p-6, 12-col grid)                │
-│   fixed)     │  ┌ PageHeader: 브레드크럼 / 타이틀 / 액션 ┐    │
-│              │  └──────────────────────────────────────┘    │
-│              │  콘텐츠 …                                      │
+│   (240px,    │ Main (fluid, p-6, 12-col grid) — 페이지 콘텐츠  │
+│   fixed)     │                                               │
 └──────────────┴──────────────────────────────────────────────┘
 ```
 
-### Sidebar (`<aside>`)
-- `w-60 shrink-0 h-screen sticky top-0 bg-surface-container-lowest border-r border-outline-variant flex flex-col`
-- 상단: 로고 영역 높이 64px (헤더와 정렬)
-- NavItem: `h-10 px-3 rounded-base flex items-center gap-3 type-label-lg text-on-surface-variant hover:bg-surface-container-low transition-state`
-- 활성 NavItem: `bg-primary-tint text-on-primary-tint` + 아이콘 `text-primary`, `aria-current="page"`
-- 그룹 레이블: `type-label-sm text-on-surface-variant uppercase px-3 mt-6 mb-2`
-- 하단: 사용자 정보 / 설정
+> 화면 시안(overview / recruiting / onboarding / probation / 1:1 / offboarding HTML)에 맞춰 **페이지 타이틀은 Header에 둔다.** 별도 PageHeader 영역은 두지 않는다.
 
-### Header (`<header>`)
-- `h-16 sticky top-0 z-20 bg-surface-container-lowest border-b border-outline-variant flex items-center px-6 gap-4`
-- 좌: 전역 검색(직원·문서·후보자), 우: 알림 아이콘(+`badge-numeric`), 테마 토글, 사용자 아바타 메뉴
+### Sidebar (`<aside>`) — `components/shell/Sidebar.jsx`
+- `w-60` (240px, 디자인 시스템 기준. 시안의 288px 대신 디자인 시스템 값 채택)
+- 상단: 로고 영역 높이 64px (헤더와 정렬)
+- NavItem: 2줄 라벨 — 한글 `type-label-lg` + 영문 서브라벨 `type-label-sm` (240px에서 "수습평가 (Probation Review)"가 잘리는 문제 해소, 디자인 시스템 "영문은 괄호 또는 서브라벨" 규칙)
+- 활성 NavItem: `bg-primary-tint text-on-primary-tint` + 아이콘 `text-primary`, `aria-current="page"` (NavLink 기본)
+- 하단: 사용자 정보
+
+### Header (`<header>`) — `components/shell/Header.jsx`
+- `h-16 sticky top-0 z-20 bg-surface-container-lowest border-b border-outline-variant px-6`
+- 좌: 페이지 타이틀 `type-headline-md` + `/` + 설명 `type-body-sm` (설명은 `xl` 이상에서만 표시)
+- 우: 개인정보 보호 칩(`PrivacyChip`, §8.4) → 역할 전환(`HR 담당자 | 현업 리더` SegmentedControl) → 테마 토글
+- 타이틀·설명·보호 칩 문구는 **라우트 `handle`** 로 정의한다 (`app/router.jsx`)
+
+### 역할 전환 (Role)
+- `useUiStore().role` = `'hr' | 'leader'`
+- 각 화면의 사람 검토 영역은 현재 역할이 담당 역할일 때만 입력·확정 가능. 아니면 읽기 전용 + "OO 모드에서 입력할 수 있습니다" 안내 (`HumanReviewPanel locked`)
 
 ### Main (`<main>`)
 - `flex-1 min-w-0 p-6`
-- PageHeader: `type-headline-lg` 타이틀 + `type-body-md text-on-surface-variant` 설명 + 우측 주요 CTA (`button-primary` 1개)
 
 ### 반응형
 - 데스크톱 우선. 기준 최소 폭 **1280px** 최적화.
@@ -465,6 +485,10 @@ AI 산출물은 **반드시** 이 컨테이너 안에서 표시한다.
 - 하단 고지: `type-body-sm text-on-ai-container` — "AI가 생성한 초안입니다. 최종 판단은 담당자가 검토 후 확정합니다."
 - 액션: `AI 분석 다시 실행`(ghost), `초안을 검토 의견으로 가져오기`(secondary)
 - AI 콘텐츠는 **편집 불가 상태로 원본을 보존**하고, 사람이 수정한 내용은 Human 영역에 별도 저장 (감사 추적)
+  - 예: 오프보딩 보고서 — AI 원문은 `AiDraftPanel`, HR 수정본은 아래 `HumanReviewPanel` textarea
+  - 예: 수습평가 기준 — AI 초안은 패널에 그대로, 수정·확정은 별도 Dialog(HR 검토 표면)에서
+- 패널 내부의 하위 항목(근거, 질문 등)은 `bg-surface-container-lowest` 박스로 구분 (`EvidenceItem`)
+- **대화형 변형 (`AiMessage`, 온보딩 챗봇):** 같은 시각 언어(좌측 `border-l-ai` + `bg-ai-container/40` + `AI 생성 초안` 배지 + 하단 고지)를 말풍선에 적용. 사용자 메시지는 `bg-primary text-on-primary` 우측 정렬
 
 ### 8.3 `HumanReviewPanel`
 
@@ -479,6 +503,7 @@ AI 산출물은 **반드시** 이 컨테이너 안에서 표시한다.
 - 민감 인사 정보(평가, 1:1 내용, 퇴사 사유, 연봉 등)가 표시되는 화면 상단 또는 섹션 상단에 배치
 - `bg-surface-container-low border border-outline-variant rounded-base px-4 py-3 flex gap-3` + `ShieldCheck` 아이콘(`text-on-surface-variant`)
 - 문구 예: "이 화면에는 민감한 인사 정보가 포함되어 있습니다. 열람 기록이 저장되며, 업무 목적 외 사용을 금합니다."
+- **헤더 컴팩트 변형 `PrivacyChip`:** 자물쇠 아이콘 + 화면별 문구(`지원자 개인정보 마스킹`, `퇴사자 익명화 보호` 등). 호버/포커스 시 위 전체 문구를 툴팁으로 표시. 모든 미션 화면에 기본 적용
 
 ### 8.5 `AuditTimeline` (상세 화면 사이드)
 
@@ -513,19 +538,21 @@ export const formatPercent = (n, digits = 1) =>
 
 ---
 
-## 10. 정보 구조 (IA) — 초안
+## 10. 정보 구조 (IA) — 화면 시안 기준 확정
 
-> 디자인 시스템 원문에 언급된 도메인(채용, 수습, 1:1, 오프보딩)을 기준으로 한 **초기 가정**이다. 실제 요구사항에 맞춰 조정한다.
+> 사용자 제공 HTML 시안 6종 기준. 화면 구성은 시안을, 토큰·컴포넌트는 이 문서를 따른다.
 
-| 경로 | 메뉴 | 주요 화면 |
+| 경로 | 메뉴 | 주요 화면 (구현 파일) |
 |---|---|---|
-| `/` | 대시보드 (Dashboard) | KPI 카드 4개, 내 검토 대기 목록(table-interactive), AI 분석 최근 결과 |
-| `/recruiting` | 채용 (Recruiting) | 채용 공고 목록 → 후보자 목록(table-selectable) → 후보자 상세: **JD 적합성 분석** (AiDraftPanel + HumanReviewPanel) |
-| `/probation` | 수습 평가 (Probation) | 수습 대상자 목록, 평가 상세(AI 평가 초안 → HR 검토 → 리더 최종 판단) |
-| `/one-on-one` | 1:1 인사이트 | 미팅 기록 목록, AI 요약·인사이트, 개선 과제 등록 |
-| `/offboarding` | 오프보딩 (Offboarding) | 퇴사 프로세스 체크리스트, 퇴사 면담 AI 분석 |
-| `/approvals` | 승인함 | 역할별 승인 대기 항목 (현업 리더 뷰) |
-| `/settings` | 설정 | 사용자·권한, 테마 |
+| `/` | Overview | KPI 4개, 5대 미션 카드, 오늘의 검토·의사결정 대기 표 (`features/overview`) |
+| `/recruiting` | 채용 (Recruiting) · MISSION 01 | JD 선택·이력서 업로드 → 지원자 표(필터) → AI 적합성 분석 + HR 검토 / 리더 채용 판단 (`features/recruiting`) |
+| `/onboarding` | 온보딩 (Onboarding) · MISSION 02 | 1~6단계 대화형 AI 챗봇, 기존/최신 규정 비교, 안내 페이지 미리보기·발송, 체크리스트 (`features/onboarding`) |
+| `/probation` | 수습평가 (Probation Review) · MISSION 03 | 대상자 목록(포지션 필터) → AI 평가 질문 초안·HR 확정 → 평가 취합·AI 요약 → 리더 최종 판단 (`features/probation`) |
+| `/one-on-one` | 원온원 (1:1 Meeting) · MISSION 04 | Notion 동기화 상태, AI 키워드, 팀별 이슈 누적 막대, 면담 기록·AI 차기 질문, 후속 조치 등록 (`features/one-on-one`) |
+| `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
+
+- 데이터: `src/mocks/data/*.js` (MSW `GET /api/<mission>`), 조회 훅은 `src/lib/api.js`
+- 현재 검토·승인 등 쓰기 동작은 화면 로컬 상태로 반영 (실제 API 연동 시 mutation + 쿼리 무효화로 교체)
 
 ---
 
@@ -549,7 +576,13 @@ export const formatPercent = (n, digits = 1) =>
 | 배경색 | Overview: `#FAF9FC` / YAML: `#F4F5F8` | **YAML 값 `#F4F5F8` 사용** (토큰이 기준) |
 | 반경 DEFAULT | `DEFAULT: 8px` | Tailwind v4에서 이름 충돌을 피하려 **`rounded-base`** 로 명명 |
 | 컴포넌트 스티커 시트 | `components/*.html` 참조 | 저장소에 없음 → §7 스펙으로 구현, 추후 시트 제공 시 보정 |
-| 시맨틱 색 다크 모드 | 단일 값만 정의 | 라이트/다크 공통 사용. 다크에서 대비 부족 시 별도 토큰 추가 검토 |
+| 시맨틱 색 다크 모드 | 단일 값만 정의 | **다크 보정값 추가** (`src/index.css` `.dark`). 원문 컨테이너색(#EEF2FF 등)은 다크 배경에서 본문 대비가 깨짐 |
+| 차트 카테고리 색 | 없음 | `--chart-1..3` 추가 (§4.5). 시안의 상태색 시리즈(warning 등)는 사용하지 않음 |
+| 사이드바 폭 | 시안: 288px (`w-72`) / 디자인 시스템: 240px | **240px** + 2줄 라벨 |
+| 페이지 타이틀 위치 | 초기 스펙: Main 내 PageHeader | **시안대로 Header** 에 배치 (§6) |
+| 아이콘 | 시안: Material Symbols | **lucide-react** 유지 (§2) |
+| AI 산출물 컨테이너 | 시안: 흰 카드 + AI 배지 | **`AiDraftPanel`** (§8.2) 로 통일 — AI/사람 구분이 제품 핵심 원칙 |
+| 리더 승인 버튼 | 시안: `bg-success` 버튼 | `primary` 버튼 (Button에 success 변형 없음, 상태색 장식 사용 금지) |
 | 타입스크립트 | — | 사용하지 않음 (요청사항: JavaScript) |
 | 기본 테마 | — | 라이트. 사용자 토글 + `localStorage` 저장, 초기값은 `prefers-color-scheme` |
 
@@ -562,7 +595,9 @@ export const formatPercent = (n, digits = 1) =>
 - [ ] 숫자에 `tabular-nums`, 날짜는 `formatDate` 사용
 - [ ] AI 산출물은 `AiDraftPanel` 안에 있고 배지·근거·고지 문구 포함
 - [ ] 사람 검토 영역에 역할 배지와 다음 단계 CTA 존재
-- [ ] 민감 정보 화면에 `PrivacyNotice` 존재
+- [ ] 민감 정보 화면에 `PrivacyNotice` 또는 헤더 `PrivacyChip`(라우트 `handle.privacy`) 존재
+- [ ] 사람 검토 영역이 역할 전환(HR/리더)에 따라 잠금·해제되는지 확인
+- [ ] 차트는 `--chart-*` 색 + 범례 + 툴팁 (+ 다중 시리즈면 표 보기)
 - [ ] 버튼 라벨이 구체적 동사형 (`확인`/`제출` 단독 금지)
 - [ ] 키보드/포커스/`aria-*` 점검, 라이트·다크 양쪽 확인
 - [ ] 빈/로딩/에러 상태 구현
