@@ -334,6 +334,7 @@ Tailwind 기본 스페이싱(1 = 4px)이 디자인 시스템 4/8px 리듬과 일
 - 좌: 페이지 타이틀 `type-headline-md` + `/` + 설명 `type-body-sm` (설명은 `xl` 이상에서만 표시)
 - 우: 개인정보 보호 칩(`PrivacyChip`, §8.4) → 역할 전환(`HR 담당자 | 현업 리더` SegmentedControl) → 테마 토글
 - 타이틀·설명·보호 칩 문구는 **라우트 `handle`** 로 정의한다 (`app/router.jsx`)
+- 하위 화면: `handle.back = { to, label }` → 좌측에 `← label /` 링크, `handle.scope` → 보호 칩 대신 전용 칩
 
 ### 역할 전환 (Role)
 - `useUiStore().role` = `'hr' | 'leader'`
@@ -546,12 +547,20 @@ export const formatPercent = (n, digits = 1) =>
 |---|---|---|
 | `/` | Overview | KPI 4개, 5대 미션 카드, 오늘의 검토·의사결정 대기 표 (`features/overview`) |
 | `/recruiting` | 채용 (Recruiting) · MISSION 01 | JD 선택·이력서 업로드 → 지원자 표(필터) → AI 적합성 분석 + HR 검토 / 리더 채용 판단 (`features/recruiting`) |
-| `/onboarding` | 온보딩 (Onboarding) · MISSION 02 | 1~6단계 대화형 AI 챗봇, 기존/최신 규정 비교, 안내 페이지 미리보기·발송, 체크리스트 (`features/onboarding`) |
+| `/onboarding` | 온보딩 (Onboarding) · MISSION 02 | 입사자 화면 미리보기(온보딩 도우미 챗봇 + 1주차 체크리스트 20개) + **HR 담당자 화면** 카드 3개 → 하위 화면 이동 (`features/onboarding`) |
+| `/onboarding/questions` | └ 답하지 못한 질문과 답 등록 (HR 전용) | 미답변 질문 목록 → AI 추천 답변 초안 → HR 공식 답변·출처·반영 범위 등록 |
+| `/onboarding/progress` | └ 입사자별 진행률 (HR 전용) | 요약 KPI 3개, 입사자별 체크리스트 진행 표, 미완료자 리마인드 |
+| `/onboarding/faq` | └ 자주 묻는 질문 순위 (HR 전용) | AI 질문 패턴 분석, 질문 빈도 TOP 5·가이드 출처·응답 상태 |
 | `/probation` | 수습평가 (Probation Review) · MISSION 03 | 대상자 목록(포지션 필터) → AI 평가 질문 초안·HR 확정 → 평가 취합·AI 요약 → 리더 최종 판단 (`features/probation`) |
 | `/one-on-one` | 원온원 (1:1 Meeting) · MISSION 04 | Notion 동기화 상태, AI 키워드, 팀별 이슈 누적 막대, 면담 기록·AI 차기 질문, 후속 조치 등록 (`features/one-on-one`) |
 | `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
 
 - 데이터: `src/mocks/data/*.js` (MSW `GET /api/<mission>`), 조회 훅은 `src/lib/api.js`
+- 온보딩은 화면 4개가 상태를 공유하므로 `stores/onboardingStore.js` 에 적재해 사용 (`OnboardingBoundary` 가 최초 1회 init)
+  - 챗봇: 지식베이스 키워드 매칭 → 답변(+출처) / 없으면 HR 전달(미답변 질문 생성)
+  - HR 답변 등록(반영 범위=전체) → 지식베이스 추가 → 챗봇 즉시 응답 + FAQ '자동 응답 완료' 전환
+  - 체크리스트 체크 → 입사자별 진행률(본인 행)·HR 카드 평균에 반영
+- **하위 화면 규칙:** 라우트 `handle.back` 으로 헤더에 `← 상위 / 타이틀` 표시, `handle.scope` 로 전용 칩(예: `HR 담당자 전용`) 표시. 전용 화면은 역할이 맞지 않으면 잠금 화면 + 역할 전환 버튼
 - 현재 검토·승인 등 쓰기 동작은 화면 로컬 상태로 반영 (실제 API 연동 시 mutation + 쿼리 무효화로 교체)
 
 ---
