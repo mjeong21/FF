@@ -1,0 +1,329 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------- Light (default) ---------- */
+:root {
+  --primary: #022448;
+  --on-primary: #ffffff;
+  --primary-container: #1e3a5f;
+  --on-primary-container: #ffffff;
+  --primary-tint: #ebf1ff;
+  --on-primary-tint: #133155;
+  --secondary: #555f70;
+  --on-secondary: #ffffff;
+  --secondary-container: #d6e0f4;
+  --on-secondary-container: #1e293b;
+  --tertiary: #341f00;
+  --on-tertiary: #ffffff;
+  --tertiary-container: #503300;
+  --on-tertiary-container: #ffeedc;
+  --error: #ba1a1a;
+  --on-error: #ffffff;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+  --background: #f4f5f8;
+  --on-background: #1a1c1e;
+  --surface: #f4f5f8;
+  --surface-dim: #dad9dd;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f8f9fb;
+  --surface-container: #eeedf1;
+  --surface-container-high: #e9e7eb;
+  --surface-container-highest: #e3e2e6;
+  --on-surface: #1a1c1e;
+  --surface-variant: #e0e2eb;
+  --on-surface-variant: #43474e;
+  --outline: #74777f;
+  --outline-variant: #d5d8e0;
+  --inverse-surface: #2f3033;
+  --inverse-on-surface: #f1f0f4;
+  --inverse-primary: #adc8f5;
+
+  /* 시맨틱 (라이트) */
+  --success: #137333;
+  --on-success: #ffffff;
+  --success-container: #e6f4ea;
+  --on-success-container: #0d5224;
+  --warning: #b06000;
+  --on-warning: #ffffff;
+  --warning-container: #fef3c7;
+  --on-warning-container: #78350f;
+  --info: #1d4ed8;
+  --on-info: #ffffff;
+  --info-container: #dbeafe;
+  --on-info-container: #1e3a8a;
+  --ai: #3730a3;
+  --on-ai: #ffffff;
+  --ai-container: #eef2ff;
+  --on-ai-container: #312e81;
+
+  /* 차트 카테고리 (validate_palette.js 통과: light, surface #FFFFFF) */
+  --chart-1: #2a5ba8;
+  --chart-2: #b87714;
+  --chart-3: #5b8de0;
+}
+
+/* ---------- Dark ---------- */
+.dark {
+  --primary: #adc8f5;
+  --on-primary: #133155;
+  --primary-container: #1e3a5f;
+  --on-primary-container: #d5e3ff;
+  --primary-tint: #133155;
+  --on-primary-tint: #d5e3ff;
+  --secondary: #bdc7da;
+  --on-secondary: #273140;
+  --secondary-container: #40495a;
+  --on-secondary-container: #d9e3f7;
+  --tertiary: #edbf7f;
+  --on-tertiary: #452b00;
+  --tertiary-container: #503300;
+  --on-tertiary-container: #ffeedc;
+  --error: #ffb4ab;
+  --on-error: #690005;
+  --error-container: #93000a;
+  --on-error-container: #ffdad6;
+  --background: #121316;
+  --on-background: #e3e2e6;
+  --surface: #121316;
+  --surface-dim: #121316;
+  --surface-bright: #38393c;
+  --surface-container-lowest: #0d0e11;
+  --surface-container-low: #1a1c1e;
+  --surface-container: #1e2022;
+  --surface-container-high: #292a2d;
+  --surface-container-highest: #343538;
+  --on-surface: #e3e2e6;
+  --surface-variant: #43474e;
+  --on-surface-variant: #c4c6cf;
+  --outline: #8e9199;
+  --outline-variant: #43474e;
+  --inverse-surface: #e3e2e6;
+  --inverse-on-surface: #2f3033;
+  --inverse-primary: #455f87;
+
+  /* 시맨틱 (다크 보정 — SPEC §12) */
+  --success: #6dd58c;
+  --on-success: #00391a;
+  --success-container: #0f3d20;
+  --on-success-container: #b7f0c8;
+  --warning: #f0b44c;
+  --on-warning: #3f2400;
+  --warning-container: #4a2c00;
+  --on-warning-container: #fde68a;
+  --info: #8ab4f8;
+  --on-info: #0b2a6b;
+  --info-container: #1e2f5c;
+  --on-info-container: #c9ddff;
+  --ai: #a5b4fc;
+  --on-ai: #1e1b4b;
+  --ai-container: #26245a;
+  --on-ai-container: #d4dbff;
+
+  /* 차트 카테고리 (validate_palette.js 통과: dark, surface #0D0E11) */
+  --chart-1: #3a6bc0;
+  --chart-2: #d08c2a;
+  --chart-3: #6f9ae6;
+}
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-primary-container: var(--primary-container);
+  --color-on-primary-container: var(--on-primary-container);
+  --color-primary-tint: var(--primary-tint);
+  --color-on-primary-tint: var(--on-primary-tint);
+  --color-secondary: var(--secondary);
+  --color-on-secondary: var(--on-secondary);
+  --color-secondary-container: var(--secondary-container);
+  --color-on-secondary-container: var(--on-secondary-container);
+  --color-tertiary: var(--tertiary);
+  --color-on-tertiary: var(--on-tertiary);
+  --color-tertiary-container: var(--tertiary-container);
+  --color-on-tertiary-container: var(--on-tertiary-container);
+  --color-error: var(--error);
+  --color-on-error: var(--on-error);
+  --color-error-container: var(--error-container);
+  --color-on-error-container: var(--on-error-container);
+  --color-background: var(--background);
+  --color-on-background: var(--on-background);
+  --color-surface: var(--surface);
+  --color-surface-dim: var(--surface-dim);
+  --color-surface-bright: var(--surface-bright);
+  --color-surface-container-lowest: var(--surface-container-lowest);
+  --color-surface-container-low: var(--surface-container-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-container-high: var(--surface-container-high);
+  --color-surface-container-highest: var(--surface-container-highest);
+  --color-on-surface: var(--on-surface);
+  --color-surface-variant: var(--surface-variant);
+  --color-on-surface-variant: var(--on-surface-variant);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-on-surface: var(--inverse-on-surface);
+  --color-inverse-primary: var(--inverse-primary);
+
+  --color-success: var(--success);
+  --color-on-success: var(--on-success);
+  --color-success-container: var(--success-container);
+  --color-on-success-container: var(--on-success-container);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-warning-container: var(--warning-container);
+  --color-on-warning-container: var(--on-warning-container);
+  --color-info: var(--info);
+  --color-on-info: var(--on-info);
+  --color-info-container: var(--info-container);
+  --color-on-info-container: var(--on-info-container);
+  --color-ai: var(--ai);
+  --color-on-ai: var(--on-ai);
+  --color-ai-container: var(--ai-container);
+  --color-on-ai-container: var(--on-ai-container);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+
+  --font-display: 'Red Hat Display', 'Noto Sans KR', system-ui, sans-serif;
+  --font-sans: 'Instrument Sans', 'Noto Sans KR', system-ui, sans-serif;
+  --font-mono: 'Source Code Pro', ui-monospace, monospace;
+
+  --radius-sm: 6px;
+  --radius-base: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------- 타이포그래피 ---------- */
+@utility type-display-lg {
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 44px;
+  letter-spacing: -0.5px;
+}
+@utility type-display-lg-mobile {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.25px;
+}
+@utility type-headline-lg {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  letter-spacing: -0.25px;
+}
+@utility type-headline-md {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  letter-spacing: -0.15px;
+}
+@utility type-headline-sm {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0;
+}
+@utility type-body-lg {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 22px;
+}
+@utility type-body-md {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+@utility type-body-sm {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+@utility type-label-lg {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+@utility type-label-md {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.1px;
+}
+@utility type-label-sm {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+}
+@utility type-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+/* ---------- 모션 ---------- */
+@utility transition-state {
+  transition-property: color, background-color, border-color, box-shadow, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+@utility transition-surface {
+  transition-property: opacity, transform;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-standard);
+}
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@utility animate-surface-enter {
+  animation: surface-enter 200ms var(--ease-standard);
+}
+
+@layer base {
+  html {
+    @apply bg-background text-on-background type-body-md antialiased;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+  }
+}
