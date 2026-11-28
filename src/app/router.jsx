@@ -3,12 +3,19 @@ import AppShell from '@/layouts/AppShell';
 import OverviewPage from '@/features/overview/OverviewPage';
 import RecruitingPage from '@/features/recruiting/RecruitingPage';
 import OnboardingPage from '@/features/onboarding/OnboardingPage';
+import UnansweredQuestionsPage from '@/features/onboarding/UnansweredQuestionsPage';
+import NewHireProgressPage from '@/features/onboarding/NewHireProgressPage';
+import FaqRankPage from '@/features/onboarding/FaqRankPage';
 import ProbationPage from '@/features/probation/ProbationPage';
 import OneOnOnePage from '@/features/one-on-one/OneOnOnePage';
 import OffboardingPage from '@/features/offboarding/OffboardingPage';
 import NotFoundPage from '@/features/NotFoundPage';
 
-/** handle: 헤더에 표시할 페이지 메타 (title / description / privacy) */
+/**
+ * handle: 헤더에 표시할 페이지 메타
+ * - title / description / privacy(개인정보 보호 칩 문구)
+ * - back: 하위 화면의 상위 이동 링크, scope: 전용 화면 칩 (privacy 대신 표시)
+ */
 export const router = createBrowserRouter([
   {
     element: <AppShell />,
@@ -33,12 +40,44 @@ export const router = createBrowserRouter([
       },
       {
         path: 'onboarding',
-        element: <OnboardingPage />,
-        handle: {
-          title: '온보딩 (Onboarding)',
-          description: '신규 입사자별 맞춤 안내 자동 생성 및 체크리스트 관리',
-          privacy: '민감정보 보호 모드',
-        },
+        children: [
+          {
+            index: true,
+            element: <OnboardingPage />,
+            handle: {
+              title: '온보딩 (Onboarding)',
+              description: '입사자 온보딩 도우미 · 체크리스트 및 HR 운영 관리',
+              privacy: '민감정보 보호 모드',
+            },
+          },
+          {
+            path: 'questions',
+            element: <UnansweredQuestionsPage />,
+            handle: {
+              title: '답하지 못한 질문과 답 등록',
+              back: { to: '/onboarding', label: '온보딩' },
+              scope: 'HR 담당자 전용',
+            },
+          },
+          {
+            path: 'progress',
+            element: <NewHireProgressPage />,
+            handle: {
+              title: '입사자별 진행률',
+              back: { to: '/onboarding', label: '온보딩' },
+              scope: 'HR 담당자 전용',
+            },
+          },
+          {
+            path: 'faq',
+            element: <FaqRankPage />,
+            handle: {
+              title: '자주 묻는 질문 순위',
+              back: { to: '/onboarding', label: '온보딩' },
+              scope: 'HR 담당자 전용',
+            },
+          },
+        ],
       },
       {
         path: 'probation',
