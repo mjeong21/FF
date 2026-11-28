@@ -49,9 +49,9 @@ export const overview = {
       path: '/onboarding',
       title: '온보딩 (Onboarding)',
       description:
-        '기존 온보딩 체크리스트와 변경 사항을 대조해 신규 입사자별 맞춤 안내 페이지와 준비 항목을 생성합니다.',
-      badge: { label: '초안 승인 3건', tone: 'ai' },
-      meta: '12월 입사 예정 6명',
+        '온보딩 도우미가 가이드 기반으로 입사자 질문에 답하고, 답하지 못한 질문은 HR에 전달해 지식베이스를 보강합니다.',
+      badge: { label: '미답변 질문 3건', tone: 'warning' },
+      meta: '입사자 6명 · 평균 완료율 68%',
     },
     {
       code: 'MISSION 03',
@@ -95,12 +95,12 @@ export const overview = {
     {
       id: 'Q-2',
       mission: '온보딩',
-      path: '/onboarding',
-      subject: '이수진 · Backend Engineer (12.01 입사)',
-      detail: '재택근무 규정 변경 반영된 안내 초안',
-      aiStatus: 'AI 초안 생성',
-      decision: { label: 'HR 승인 필요', tone: 'warning' },
-      action: '비교 및 승인',
+      path: '/onboarding/questions',
+      subject: '온보딩 도우미 미답변 질문 3건',
+      detail: '"재택근무는 주 몇 회까지 되나요?" 외 2건 · 이수진 외 2명',
+      aiStatus: 'AI 답변 초안',
+      decision: { label: 'HR 답변 등록 필요', tone: 'warning' },
+      action: '답 등록',
     },
     {
       id: 'Q-3',
