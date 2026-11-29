@@ -32,7 +32,7 @@ HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입�
 | llama.cpp | 임베딩 서버 | `brew install llama.cpp` → `which llama-server` |
 | BGE-M3 모델 파일 (약 605MB) | 임베딩 서버 | 아래 4-1 |
 | Claude Code (로그인된 상태) | 답변 문장 | `claude --version` |
-| Supabase 프로젝트 | 온보딩 데이터 저장 | 아래 3-2 |
+| Supabase 프로젝트 | 온보딩 데이터 저장 | 아래 3-2 · 3-3 |
 
 ## 3. 처음 한 번 하는 설정
 
@@ -42,34 +42,215 @@ HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입�
 npm install
 ```
 
-### 3-2. Supabase
+### 3-2. 환경 변수 (`.env.local`)
 
-1. Supabase 대시보드의 SQL Editor에서 [docs/supabase-onboarding.sql](docs/supabase-onboarding.sql) 전체를 실행합니다. 여러 번 실행해도 안전합니다.
+`.env.example`을 `.env.local`로 복사해 값을 채웁니다. `.env.local`은 커밋되지 않습니다.
 
-   ```bash
-   pbcopy < docs/supabase-onboarding.sql   # 클립보드에 복사한 뒤 SQL Editor에 붙여 넣기
-   ```
+```bash
+cp .env.example .env.local
+```
 
-2. `.env.example`을 `.env.local`로 복사하고 두 값을 채웁니다. `.env.local`은 커밋되지 않습니다.
+꼭 필요한 것은 Supabase 두 줄뿐입니다.
 
-   ```bash
-   cp .env.example .env.local
-   ```
+```dotenv
+SUPABASE_URL=https://<프로젝트>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<서버 전용 키: sb_secret_… 또는 service_role 키>
+```
 
-   | 변수 | 값 |
-   |---|---|
-   | `SUPABASE_URL` | `https://<프로젝트>.supabase.co` |
-   | `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 키 (`sb_secret_…`). 변수 이름에 `VITE_`를 붙이지 않습니다 |
+| 변수 | 필수 | 기본값 | 설명 |
+|---|---|---|---|
+| `SUPABASE_URL` | 예 | — | Supabase 프로젝트 주소 (Project Settings → API) |
+| `SUPABASE_SERVICE_ROLE_KEY` | 예 | — | 서버 전용 키. 테이블에 RLS만 켜고 정책을 두지 않아 이 키로만 읽고 쓸 수 있습니다. anon·publishable 키로는 동작하지 않습니다 |
+| `ONBOARDING_EMBED_URL` | 아니요 | `http://127.0.0.1:19050` | 임베딩 서버 주소 |
+| `ONBOARDING_LITELLM_URL` | 아니요 | `http://127.0.0.1:19060` | LiteLLM 게이트웨이 주소 |
+| `ONBOARDING_LITELLM_KEY` | 아니요 | 없음 | 게이트웨이에 master key를 걸었을 때만 |
+| `ONBOARDING_LLM_MODEL` | 아니요 | 게이트웨이의 첫 모델(`hr-onboarding`) | 도우미가 쓸 모델 이름 (4-3의 표) |
+| `ONBOARDING_DATAPACK_DIR` | 아니요 | `../02.인터뷰후요청자료-FF_HR과제_데이터팩_20261125/02_온보딩` | 규정 색인이 읽을 데이터팩 폴더 |
+| `ANTHROPIC_API_KEY` | 아니요 | 없음 | `hr-onboarding-api` 모델을 쓸 때만 필요. 넣어 두어도 기본 모델은 로컬 브리지를 씁니다 |
 
-3. 제시질문을 올립니다.
+지켜야 할 것:
 
-   ```bash
-   npm run seed:suggestions
-   ```
+- 변수 이름에 **`VITE_`를 붙이지 않습니다.** 붙이면 값이 브라우저 번들에 들어갑니다. 위 변수는 모두 서버 측(Vite 미들웨어, `scripts/`, `services/`)에서만 읽습니다.
+- 값을 바꾼 뒤에는 `npm run dev`를 다시 띄웁니다.
+
+서비스 실행 스크립트가 읽는 변수는 실행할 때 앞에 붙여 씁니다(예: `PORT=19051 npm run embed`).
+
+| 서비스 | 변수 | 기본값 |
+|---|---|---|
+| 임베딩 | `HOST` · `PORT` · `CTX` · `MODEL` | `127.0.0.1` · `19050` · `8192` · `models/bge-m3-Q8_0.gguf` |
+| LiteLLM | `LITELLM_PORT` · `PYTHON` | `19060` · `python3` |
+| Claude 브리지 | `CLAUDE_LOCAL_PORT` · `CLAUDE_BIN` · `CLAUDE_LOCAL_EFFORT` · `CLAUDE_LOCAL_TIMEOUT_MS` | `19065` · `claude` · `low` · `60000` |
+
+포트를 바꾸면 `ONBOARDING_EMBED_URL`·`ONBOARDING_LITELLM_URL`과 `services/litellm/config.yaml`의 `api_base`도 함께 맞춥니다.
+
+### 3-3. Supabase 테이블 (SQL)
+
+Supabase 대시보드의 SQL Editor에 아래 SQL 전체를 붙여 넣고 한 번 실행합니다. 여러 번 실행해도 안전합니다. 같은 내용이 [docs/supabase-onboarding.sql](docs/supabase-onboarding.sql)에 있고, 그 파일이 원본입니다.
+
+```bash
+pbcopy < docs/supabase-onboarding.sql   # 파일에서 바로 클립보드로 복사 (macOS)
+```
+
+만들어지는 것:
+
+| 테이블 | 내용 |
+|---|---|
+| `onboarding_suggestions` | 도우미 제시질문 |
+| `onboarding_kb_chunks` | 규정 문단과 BGE-M3 임베딩(1024차원). HR이 등록한 답도 여기에 들어갑니다 |
+| `onboarding_hires` · `onboarding_checklist_items` · `onboarding_checklist_progress` | 입사자, 체크리스트 항목, 입사자별 체크 상태 |
+| `onboarding_questions` | 도우미가 답하지 못해 HR에 넘긴 질문과 HR의 답 |
+| `onboarding_chat_log` | 도우미에 들어온 질문 기록 (자주 묻는 질문 순위의 원천) |
+
+`vector` 확장과 벡터 검색 함수 `match_onboarding_kb`도 함께 만들어집니다.
+
+<details>
+<summary>SQL 전체 보기</summary>
+
+```sql
+-- 온보딩 챗봇용 Supabase 테이블. Supabase SQL Editor 에서 한 번 실행한다 (다시 실행해도 안전).
+-- 실행 뒤: npm run seed:suggestions (제시질문 올리기) → npm run index:onboarding (규정 색인)
+-- 서버만 service_role 키(sb_secret_…)로 읽고 쓴다. RLS 를 켜고 정책을 만들지 않으므로 anon · authenticated 키로는 접근할 수 없다.
+
+-- ── 1. 제시질문 ────────────────────────────────────────────────────────────
+create table if not exists public.onboarding_suggestions (
+  id          text primary key,
+  question    text not null,
+  category    text,
+  source      text,                               -- 답의 근거가 있는 데이터팩 파일 · 절
+  sort_order  integer not null default 0,         -- 작은 수부터 보여 준다
+  active      boolean not null default true,      -- false 면 화면에 내지 않는다
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists onboarding_suggestions_active_order_idx
+  on public.onboarding_suggestions (sort_order) where active;
+
+alter table public.onboarding_suggestions enable row level security;
+grant select, insert, update, delete on public.onboarding_suggestions to service_role;
+
+-- ── 2. 규정 색인 (문단 + BGE-M3 임베딩 1024차원) ─────────────────────────────
+create extension if not exists vector with schema extensions;
+
+create table if not exists public.onboarding_kb_chunks (
+  id             text primary key,                -- <파일>#<절>[.<소절>]
+  file           text not null,                   -- 02_온보딩/ 기준 경로
+  doc_title      text not null,
+  section        text not null,
+  content        text not null,
+  content_hash   text not null,                   -- 바뀐 문단만 다시 임베딩한다
+  last_modified  date,                            -- 규정 페이지의 최종 수정일
+  notes          jsonb,                           -- { conflict, pending_change } — 08_개정이력.md 4절 · 6절
+  embedding      extensions.vector(1024),         -- 길이 1로 정규화. null 이면 아직 색인 전 (답에 쓰지 않는다)
+  embed_model    text,
+  indexed_at     timestamptz
+);
+create index if not exists onboarding_kb_chunks_file_idx on public.onboarding_kb_chunks (file);
+create index if not exists onboarding_kb_chunks_embedding_idx
+  on public.onboarding_kb_chunks using hnsw (embedding extensions.vector_cosine_ops);
+
+alter table public.onboarding_kb_chunks enable row level security;
+grant select, insert, update, delete on public.onboarding_kb_chunks to service_role;
+
+-- 벡터 검색: POST /rest/v1/rpc/match_onboarding_kb { "query_embedding": "[…]", "match_count": 8 }
+create or replace function public.match_onboarding_kb(query_embedding extensions.vector(1024), match_count integer default 8)
+returns table (id text, file text, doc_title text, section text, content text, last_modified date, notes jsonb, similarity double precision)
+language sql stable
+set search_path = public, extensions
+as $$
+  select c.id, c.file, c.doc_title, c.section, c.content, c.last_modified, c.notes,
+         1 - (c.embedding <=> query_embedding) as similarity
+  from public.onboarding_kb_chunks c
+  where c.embedding is not null
+  order by c.embedding <=> query_embedding
+  limit match_count;
+$$;
+revoke execute on function public.match_onboarding_kb(extensions.vector, integer) from public, anon, authenticated;
+grant execute on function public.match_onboarding_kb(extensions.vector, integer) to service_role;
+
+-- ── 3. HR 전용 화면 (미답변 질문 · 입사자별 진행률 · 자주 묻는 질문) ─────────────
+-- 입사자 · 체크리스트 항목이 비어 있으면 서버가 처음 읽을 때 예시 데이터(server/data/onboardingSeed.js)를 넣는다.
+create table if not exists public.onboarding_hires (
+  id           text primary key,
+  name         text not null,
+  team         text not null,                     -- '팀 · 직무'
+  start_date   date not null,
+  reminded_at  timestamptz,                       -- 마지막으로 리마인드 대상으로 기록한 때
+  sort_order   integer not null default 0
+);
+
+create table if not exists public.onboarding_checklist_items (
+  id          text primary key,
+  label       text not null,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.onboarding_checklist_progress (
+  id          text primary key,                   -- <hire_id>:<item_id>
+  hire_id     text not null references public.onboarding_hires (id) on delete cascade,
+  item_id     text not null references public.onboarding_checklist_items (id) on delete cascade,
+  done        boolean not null default false,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists onboarding_checklist_progress_hire_idx on public.onboarding_checklist_progress (hire_id);
+
+-- 챗봇이 답하지 못해 (또는 문서끼리 달라) HR 에 넘긴 질문과 HR 의 공식 답변
+create table if not exists public.onboarding_questions (
+  id                text primary key,
+  text              text not null,
+  hire_id           text,
+  asker             text,
+  asker_meta        text,
+  asked_at          date not null default current_date,
+  reason            text,
+  status            text not null default 'pending' check (status in ('pending', 'answered')),
+  ai_draft          jsonb,                        -- { basis, text } 챗봇이 찾은 근거 (없으면 null)
+  suggested_source  text,
+  answer            text,
+  source            text,
+  scope             text check (scope in ('all', 'single')),
+  answered_at       date,
+  created_at        timestamptz not null default now()
+);
+create index if not exists onboarding_questions_status_idx on public.onboarding_questions (status, created_at desc);
+
+-- 도우미에 들어온 질문 기록 (자주 묻는 질문 순위의 원천)
+create table if not exists public.onboarding_chat_log (
+  id            text primary key,
+  hire_id       text,
+  question      text not null,
+  kind          text not null,                    -- answer | none
+  mode          text,                             -- llm | quote
+  chunk_id      text,                             -- 답의 첫 근거 문단
+  category      text,
+  source_label  text,
+  escalated     boolean not null default false,
+  question_id   text,
+  created_at    timestamptz not null default now()
+);
+create index if not exists onboarding_chat_log_created_idx on public.onboarding_chat_log (created_at desc);
+
+alter table public.onboarding_hires enable row level security;
+alter table public.onboarding_checklist_items enable row level security;
+alter table public.onboarding_checklist_progress enable row level security;
+alter table public.onboarding_questions enable row level security;
+alter table public.onboarding_chat_log enable row level security;
+grant select, insert, update, delete on
+  public.onboarding_hires, public.onboarding_checklist_items, public.onboarding_checklist_progress,
+  public.onboarding_questions, public.onboarding_chat_log
+  to service_role;
+```
+
+</details>
+
+실행한 뒤 제시질문을 올립니다.
+
+```bash
+npm run seed:suggestions
+```
 
 입사자·체크리스트 예시 데이터는 웹 앱이 처음 뜰 때 테이블이 비어 있으면 자동으로 들어갑니다.
 
-### 3-3. 규정 색인
+### 3-4. 규정 색인
 
 임베딩 서버(19050)를 먼저 띄운 뒤 실행합니다. 데이터팩의 사내 규정 8개 파일을 문단으로 나눠 Supabase에 올립니다.
 
