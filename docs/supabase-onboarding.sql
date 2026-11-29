@@ -1,0 +1,131 @@
+-- 온보딩 챗봇용 Supabase 테이블. Supabase SQL Editor 에서 한 번 실행한다 (다시 실행해도 안전).
+-- 실행 뒤: npm run seed:suggestions (제시질문 올리기) → npm run index:onboarding (규정 색인)
+-- 서버만 service_role 키(sb_secret_…)로 읽고 쓴다. RLS 를 켜고 정책을 만들지 않으므로 anon · authenticated 키로는 접근할 수 없다.
+
+-- ── 1. 제시질문 ────────────────────────────────────────────────────────────
+create table if not exists public.onboarding_suggestions (
+  id          text primary key,
+  question    text not null,
+  category    text,
+  source      text,                               -- 답의 근거가 있는 데이터팩 파일 · 절
+  sort_order  integer not null default 0,         -- 작은 수부터 보여 준다
+  active      boolean not null default true,      -- false 면 화면에 내지 않는다
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists onboarding_suggestions_active_order_idx
+  on public.onboarding_suggestions (sort_order) where active;
+
+alter table public.onboarding_suggestions enable row level security;
+grant select, insert, update, delete on public.onboarding_suggestions to service_role;
+
+-- ── 2. 규정 색인 (문단 + BGE-M3 임베딩 1024차원) ─────────────────────────────
+create extension if not exists vector with schema extensions;
+
+create table if not exists public.onboarding_kb_chunks (
+  id             text primary key,                -- <파일>#<절>[.<소절>]
+  file           text not null,                   -- 02_온보딩/ 기준 경로
+  doc_title      text not null,
+  section        text not null,
+  content        text not null,
+  content_hash   text not null,                   -- 바뀐 문단만 다시 임베딩한다
+  last_modified  date,                            -- 규정 페이지의 최종 수정일
+  notes          jsonb,                           -- { conflict, pending_change } — 08_개정이력.md 4절 · 6절
+  embedding      extensions.vector(1024),         -- 길이 1로 정규화. null 이면 아직 색인 전 (답에 쓰지 않는다)
+  embed_model    text,
+  indexed_at     timestamptz
+);
+create index if not exists onboarding_kb_chunks_file_idx on public.onboarding_kb_chunks (file);
+create index if not exists onboarding_kb_chunks_embedding_idx
+  on public.onboarding_kb_chunks using hnsw (embedding extensions.vector_cosine_ops);
+
+alter table public.onboarding_kb_chunks enable row level security;
+grant select, insert, update, delete on public.onboarding_kb_chunks to service_role;
+
+-- 벡터 검색: POST /rest/v1/rpc/match_onboarding_kb { "query_embedding": "[…]", "match_count": 8 }
+create or replace function public.match_onboarding_kb(query_embedding extensions.vector(1024), match_count integer default 8)
+returns table (id text, file text, doc_title text, section text, content text, last_modified date, notes jsonb, similarity double precision)
+language sql stable
+set search_path = public, extensions
+as $$
+  select c.id, c.file, c.doc_title, c.section, c.content, c.last_modified, c.notes,
+         1 - (c.embedding <=> query_embedding) as similarity
+  from public.onboarding_kb_chunks c
+  where c.embedding is not null
+  order by c.embedding <=> query_embedding
+  limit match_count;
+$$;
+revoke execute on function public.match_onboarding_kb(extensions.vector, integer) from public, anon, authenticated;
+grant execute on function public.match_onboarding_kb(extensions.vector, integer) to service_role;
+
+-- ── 3. HR 전용 화면 (미답변 질문 · 입사자별 진행률 · 자주 묻는 질문) ─────────────
+-- 입사자 · 체크리스트 항목이 비어 있으면 서버가 처음 읽을 때 예시 데이터(server/data/onboardingSeed.js)를 넣는다.
+create table if not exists public.onboarding_hires (
+  id           text primary key,
+  name         text not null,
+  team         text not null,                     -- '팀 · 직무'
+  start_date   date not null,
+  reminded_at  timestamptz,                       -- 마지막으로 리마인드 대상으로 기록한 때
+  sort_order   integer not null default 0
+);
+
+create table if not exists public.onboarding_checklist_items (
+  id          text primary key,
+  label       text not null,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.onboarding_checklist_progress (
+  id          text primary key,                   -- <hire_id>:<item_id>
+  hire_id     text not null references public.onboarding_hires (id) on delete cascade,
+  item_id     text not null references public.onboarding_checklist_items (id) on delete cascade,
+  done        boolean not null default false,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists onboarding_checklist_progress_hire_idx on public.onboarding_checklist_progress (hire_id);
+
+-- 챗봇이 답하지 못해 (또는 문서끼리 달라) HR 에 넘긴 질문과 HR 의 공식 답변
+create table if not exists public.onboarding_questions (
+  id                text primary key,
+  text              text not null,
+  hire_id           text,
+  asker             text,
+  asker_meta        text,
+  asked_at          date not null default current_date,
+  reason            text,
+  status            text not null default 'pending' check (status in ('pending', 'answered')),
+  ai_draft          jsonb,                        -- { basis, text } 챗봇이 찾은 근거 (없으면 null)
+  suggested_source  text,
+  answer            text,
+  source            text,
+  scope             text check (scope in ('all', 'single')),
+  answered_at       date,
+  created_at        timestamptz not null default now()
+);
+create index if not exists onboarding_questions_status_idx on public.onboarding_questions (status, created_at desc);
+
+-- 도우미에 들어온 질문 기록 (자주 묻는 질문 순위의 원천)
+create table if not exists public.onboarding_chat_log (
+  id            text primary key,
+  hire_id       text,
+  question      text not null,
+  kind          text not null,                    -- answer | none
+  mode          text,                             -- llm | quote
+  chunk_id      text,                             -- 답의 첫 근거 문단
+  category      text,
+  source_label  text,
+  escalated     boolean not null default false,
+  question_id   text,
+  created_at    timestamptz not null default now()
+);
+create index if not exists onboarding_chat_log_created_idx on public.onboarding_chat_log (created_at desc);
+
+alter table public.onboarding_hires enable row level security;
+alter table public.onboarding_checklist_items enable row level security;
+alter table public.onboarding_checklist_progress enable row level security;
+alter table public.onboarding_questions enable row level security;
+alter table public.onboarding_chat_log enable row level security;
+grant select, insert, update, delete on
+  public.onboarding_hires, public.onboarding_checklist_items, public.onboarding_checklist_progress,
+  public.onboarding_questions, public.onboarding_chat_log
+  to service_role;

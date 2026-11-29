@@ -40,7 +40,12 @@ function UnansweredQuestions() {
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-      <Card as="section" padded={false} aria-labelledby="q-list-title" className="overflow-hidden xl:col-span-5">
+      <Card
+        as="section"
+        padded={false}
+        aria-labelledby="q-list-title"
+        className="overflow-hidden xl:col-span-5"
+      >
         <CardHeader
           className="border-b border-outline-variant p-4"
           title={<span id="q-list-title">HR 전달된 미답변 질문</span>}
@@ -92,7 +97,11 @@ function UnansweredQuestions() {
           />
         ) : (
           <Card>
-            <EmptyState icon={Inbox} title="전달된 질문이 없습니다" />
+            <EmptyState
+              icon={Inbox}
+              title="전달된 질문이 없습니다"
+              description="온보딩 도우미가 규정에서 답을 찾지 못한 질문이 여기에 쌓입니다."
+            />
           </Card>
         )}
       </section>
@@ -110,16 +119,31 @@ function QuestionDetail({ question: q, onRegistered }) {
 
   const answerError = touched && answer.trim().length < 10 ? '답변을 10자 이상 입력하세요.' : null;
 
-  const submit = () => {
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
     setTouched(true);
-    if (answer.trim().length < 10) return;
-    registerAnswer(q.id, { answer: answer.trim(), source: source.trim(), scope });
-    toast(
-      scope === 'all'
-        ? `${q.asker}님에게 답변을 알리고 온보딩 도우미 지식베이스에 반영했습니다.`
-        : `${q.asker}님에게 개별 답변을 보냈습니다.`,
-    );
-    onRegistered();
+    if (answer.trim().length < 10 || saving) return;
+    setSaving(true);
+    try {
+      const res = await registerAnswer(q.id, {
+        answer: answer.trim(),
+        source: source.trim(),
+        scope,
+      });
+      toast(
+        scope === 'all'
+          ? res.indexed?.indexed === false
+            ? '답변을 등록했습니다. 임베딩 서버가 꺼져 있어 도우미에는 키워드 검색으로만 반영됩니다.'
+            : '답변을 등록하고 온보딩 도우미 지식베이스에 반영했습니다.'
+          : `${q.asker}님 개별 답변으로 등록했습니다.`,
+      );
+      onRegistered();
+    } catch (e) {
+      toast(`답변을 등록하지 못했습니다: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -150,7 +174,7 @@ function QuestionDetail({ question: q, onRegistered }) {
             )
           }
         >
-          <p className="rounded-base border border-outline-variant bg-surface-container-lowest p-3 type-body-sm text-on-surface">
+          <p className="rounded-base border border-outline-variant bg-surface-container-lowest p-3 type-body-sm whitespace-pre-line text-on-surface">
             {q.aiDraft.text}
           </p>
         </AiDraftPanel>
@@ -166,7 +190,13 @@ function QuestionDetail({ question: q, onRegistered }) {
         title="HR 공식 답변"
         role="hr"
         owner="박서연 HR 매니저"
-        status={answered ? <StatusPill tone="success" icon={CheckCircle2}>등록 완료</StatusPill> : null}
+        status={
+          answered ? (
+            <StatusPill tone="success" icon={CheckCircle2}>
+              등록 완료
+            </StatusPill>
+          ) : null
+        }
         footer={
           !answered && (
             <>
@@ -176,14 +206,16 @@ function QuestionDetail({ question: q, onRegistered }) {
               >
                 취소
               </Link>
-              <Button onClick={submit}>답변 등록 및 가이드 반영</Button>
+              <Button onClick={submit} loading={saving}>
+                답변 등록 및 가이드 반영
+              </Button>
             </>
           )
         }
       >
         <div>
           <Label htmlFor="hr-answer" required={!answered}>
-            HR 공식 답변 (등록 시 입사자에게 즉시 알림 및 챗봇 지식베이스 반영)
+            HR 공식 답변 (전체 반영으로 등록하면 온보딩 도우미가 다음 질문부터 이 답을 씁니다)
           </Label>
           <Textarea
             id="hr-answer"
@@ -222,9 +254,7 @@ function QuestionDetail({ question: q, onRegistered }) {
               onChange={(e) => setScope(e.target.value)}
             >
               <option value="all">{SCOPES.all}</option>
-              <option value="single">
-                해당 입사자({q.asker}님)에게만 개별 답변
-              </option>
+              <option value="single">해당 입사자({q.asker}님)에게만 개별 답변</option>
             </Select>
           </div>
         </div>

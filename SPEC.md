@@ -566,10 +566,15 @@ export const formatPercent = (n, digits = 1) =>
 | `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
 
 - 데이터: `src/mocks/data/*.js` (MSW `GET /api/<mission>`), 조회 훅은 `src/lib/api.js`
-- 온보딩은 화면 4개가 상태를 공유하므로 `stores/onboardingStore.js` 에 적재해 사용 (`OnboardingBoundary` 가 최초 1회 init)
-  - 챗봇: 지식베이스 키워드 매칭 → 답변(+출처) / 없으면 HR 전달(미답변 질문 생성)
-  - HR 답변 등록(반영 범위=전체) → 지식베이스 추가 → 챗봇 즉시 응답 + FAQ '자동 응답 완료' 전환
-  - 체크리스트 체크 → 입사자별 진행률(본인 행)·HR 카드 평균에 반영
+- 온보딩은 목업이 아니라 서버 미들웨어(`server/`) + Supabase 를 쓴다. 화면 4개가 `stores/onboardingStore.js` 를 공유하고, `OnboardingBoundary` 가 화면에 들어올 때마다 `GET /api/onboarding` 으로 다시 적재한다
+  - 챗봇: HR 등록 답(화면 지식베이스) → 없으면 서버(`POST /api/onboarding/ask`)가 사내 규정 색인에서 찾아 답변(+출처) / 근거가 없으면 답을 만들지 않고 HR 전달(미답변 질문 생성). 앞 질문에 이어지는 질문은 앞 답변의 근거 문단을 이어 쓴다
+  - 답변 말풍선에는 정리된 답 아래 `규정 원문 보기 (N)` 버튼(secondary · sm)을 두고, 누르면 근거 문단 원문을 Dialog(lg)로 보여 준다. 원문은 사람이 쓴 글이므로 Dialog 안에서는 AI 색을 쓰지 않는다
+  - 답변 말풍선 라벨: `AI 답변`(LLM이 문장 작성) · `규정 원문 안내`(LLM 없이 원문 인용) · `HR 등록 답변`. 문서끼리 어긋나거나 시행 예정 변경이 걸린 답은 말풍선 안에 `warning` 톤 안내를 넣고, 어긋남이면 `HR 담당자 전달됨` 말풍선을 함께 붙인다
+  - 제시질문: 입력창 위에 칩으로 **최대 10개** 표시. 이 대화에서 이미 물어본 질문(공백·문장부호 무시 비교)은 빼고 다음 순서의 질문으로 채운다. 목록은 `GET /api/onboarding/suggestions` (Vite 서버 미들웨어 `server/onboardingApi.js` → Supabase `onboarding_suggestions`, 실패 시 내장 목록). 칩은 `rounded-full border-outline-variant` + `type-label-md`, 누르면 그 질문을 바로 보낸다
+  - HR 답변 등록(반영 범위=전체) → 규정 색인에 추가 → 챗봇이 다음 질문부터 응답 + 질문 순위 '자동 응답' 전환
+  - 체크리스트 체크 → DB 저장 → 입사자별 진행률·HR 카드 평균에 반영. 「독려 필요」= 입사 5일차 이후 완료율 50% 미만
+  - 자주 묻는 질문 순위: 도우미 질문 기록(최근 30일)을 근거 문단별로 묶어 센 **집계**다. AI 분석이 아니므로 `AiDraftPanel` 이 아닌 일반 카드로 요약을 보여 준다
+  - 미완료자 리마인드: 메신저 연동 전이라 버튼은 `미완료자 리마인드 기록`, 표에 기록 시각만 표시
 - **하위 화면 규칙:** 라우트 `handle.back` 으로 헤더에 `← 상위 / 타이틀` 표시, `handle.scope` 로 전용 칩(예: `HR 담당자 전용`) 표시. 전용 화면은 역할이 맞지 않으면 잠금 화면 + 역할 전환 버튼
 - 현재 검토·승인 등 쓰기 동작은 화면 로컬 상태로 반영 (실제 API 연동 시 mutation + 쿼리 무효화로 교체)
 

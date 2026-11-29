@@ -1,0 +1,33 @@
+# LiteLLM 게이트웨이 설정 — 온보딩 도우미가 이 게이트웨이(기본 127.0.0.1:19060)를 거쳐 모델을 부른다.
+# 앱은 model_name 만 안다. 실제 연결을 바꾸려면 litellm_params 만 고치고 게이트웨이를 다시 띄운다.
+# 고객 보안 가이드상 LLM 은 Claude 만 쓴다 — Claude 가 아닌 모델을 넣지 않는다.
+#
+# 연결 방식은 둘이다.
+#   1) 로컬 브리지 (기본, API 키 없음): 이 PC 에 로그인된 Claude Code CLI 를 감싼 services/claude-local (:19065). 먼저 npm run claude-local
+#   2) Anthropic API 키: 저장소 루트 .env.local 의 ANTHROPIC_API_KEY. 여기에 키 값을 쓰지 않는다
+model_list:
+  - model_name: hr-onboarding # 기본값 (ONBOARDING_LLM_MODEL 을 지정하지 않으면 목록의 첫 모델)
+    litellm_params:
+      model: openai/sonnet # OpenAI 호환 서버로 연결 — 뒤의 이름(sonnet)이 브리지에 전달된다
+      api_base: http://127.0.0.1:19065/v1
+      api_key: local-no-key # 브리지는 키를 확인하지 않는다 (LiteLLM 이 빈 값을 허용하지 않아 넣은 자리 표시)
+      timeout: 90
+  - model_name: hr-onboarding-haiku # 빠른 쪽: ONBOARDING_LLM_MODEL=hr-onboarding-haiku
+    litellm_params:
+      model: openai/haiku
+      api_base: http://127.0.0.1:19065/v1
+      api_key: local-no-key
+      timeout: 90
+
+  - model_name: hr-onboarding-api # API 키로 직접 호출: ONBOARDING_LLM_MODEL=hr-onboarding-api
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: hr-mock # 요금 없이 경로만 확인: ONBOARDING_LLM_MODEL=hr-mock (실제 모델을 부르지 않고 아래 문장을 돌려준다)
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      mock_response: "LiteLLM 게이트웨이를 거쳐 받은 시험 응답입니다. 실제 모델은 호출하지 않았습니다.\nSOURCES: 1"
+
+litellm_settings:
+  drop_params: true # 모델이 모르는 파라미터는 버리고 호출

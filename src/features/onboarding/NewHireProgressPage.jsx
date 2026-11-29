@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { BellRing } from 'lucide-react';
-import { formatPercent } from '@/lib/format';
+import { formatDateTime, formatPercent } from '@/lib/format';
 import { toast } from '@/stores/toastStore';
 import { computeHires, useOnboardingStore } from '@/stores/onboardingStore';
 import { Button } from '@/components/ui/Button';
@@ -28,22 +28,43 @@ function NewHireProgress() {
   const checklist = useOnboardingStore((s) => s.checklist);
   const hire = useOnboardingStore((s) => s.hire);
   const total = useOnboardingStore((s) => s.checklistTotal);
-  const hires = useMemo(() => computeHires(hiresRaw, checklist, hire.id), [hiresRaw, checklist, hire.id]);
+  const hires = useMemo(
+    () => computeHires(hiresRaw, checklist, hire.id),
+    [hiresRaw, checklist, hire.id],
+  );
 
-  const avgDone = hires.reduce((s, h) => s + h.done, 0) / hires.length;
+  const avgDone = hires.length ? hires.reduce((s, h) => s + h.done, 0) / hires.length : 0;
   const delayed = hires.filter((h) => h.delayed);
   const incomplete = hires.filter((h) => h.done < total);
 
-  const remind = () =>
-    toast(`미완료 입사자 ${incomplete.length}명에게 체크리스트 리마인드를 발송했습니다.`);
+  const remindAll = useOnboardingStore((s) => s.remind);
+  const [sending, setSending] = useState(false);
+
+  // 메신저 연동 전이라 발송 대신 「리마인드 대상」으로 DB 에 기록한다
+  const remind = async () => {
+    setSending(true);
+    try {
+      const res = await remindAll();
+      toast(
+        `미완료 입사자 ${res.count}명을 리마인드 대상으로 기록했습니다. (메신저 발송은 아직 연동 전)`,
+      );
+    } catch (e) {
+      toast(`리마인드를 기록하지 못했습니다: ${e.message}`);
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6">
-      <section aria-label="온보딩 진행 요약" className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-3">
+      <section
+        aria-label="온보딩 진행 요약"
+        className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-3"
+      >
         <KpiCard
           label="진행 중 입사자"
           value={`${hires.length}명`}
-          description="2026년 11월 말~12월 입사자"
+          description="체크리스트 진행 중인 신규 입사자"
         />
         <KpiCard
           label="평균 체크리스트 완료율"
@@ -58,13 +79,24 @@ function NewHireProgress() {
         />
       </section>
 
-      <Card as="section" padded={false} aria-labelledby="progress-title" className="overflow-hidden">
+      <Card
+        as="section"
+        padded={false}
+        aria-labelledby="progress-title"
+        className="overflow-hidden"
+      >
         <CardHeader
           className="border-b border-outline-variant px-6 py-4"
           title={<span id="progress-title">입사자별 체크리스트 완료 현황</span>}
           actions={
-            <Button size="sm" leftIcon={BellRing} onClick={remind} disabled={!incomplete.length}>
-              미완료자 리마인드 발송
+            <Button
+              size="sm"
+              leftIcon={BellRing}
+              onClick={remind}
+              loading={sending}
+              disabled={!incomplete.length}
+            >
+              미완료자 리마인드 기록
             </Button>
           }
         />
@@ -104,7 +136,10 @@ function NewHireProgress() {
                           aria-valuenow={h.done}
                           className="h-2 w-28 shrink-0 rounded-full bg-surface-container"
                         >
-                          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                         <span className="type-mono-sm whitespace-nowrap text-on-surface tabular-nums">
                           {formatPercent(pct, 0)} ({h.done}/{total})
@@ -113,6 +148,11 @@ function NewHireProgress() {
                     </Td>
                     <Td className="type-body-sm text-on-surface-variant">
                       {h.done >= total ? '—' : h.pending}
+                      {h.remindedAt && h.done < total && (
+                        <div className="type-mono-sm text-on-surface-variant tabular-nums">
+                          리마인드 기록 {formatDateTime(h.remindedAt)}
+                        </div>
+                      )}
                     </Td>
                     <Td align="right" className="pr-6">
                       <StatusPill tone={st.tone}>{st.label}</StatusPill>

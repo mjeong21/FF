@@ -52,6 +52,10 @@ ehthumbs.db
 # ── 로컬 개인 설정 (Claude Code 등) ──────
 .claude/settings.local.json
 
+# ── 로컬 서비스 (services/) ─────────────
+.venv/
+services/embedding/models/
+
 # ── 임시 파일 ───────────────────────────
 *.tmp
 *.local

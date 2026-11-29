@@ -1,0 +1,128 @@
+[
+  {
+    "id": "sg-remote-hours",
+    "question": "재택근무 날 근무시간은 어떻게 되나요?",
+    "category": "근태",
+    "source": "10_사내규정_감명본/01_근태규정.md · 1절",
+    "sort_order": 10
+  },
+  {
+    "id": "sg-office-day",
+    "question": "사무실 출근일은 언제인가요?",
+    "category": "근태",
+    "source": "10_사내규정_감명본/06_사무실출근과_업무루틴.md · 1절",
+    "sort_order": 20
+  },
+  {
+    "id": "sg-annual-leave",
+    "question": "연차는 언제 생기나요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/02_휴가규정.md · 2절",
+    "sort_order": 30
+  },
+  {
+    "id": "sg-half-leave",
+    "question": "반차와 반반차는 몇 시간인가요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/02_휴가규정.md · 1절 · 3절",
+    "sort_order": 40
+  },
+  {
+    "id": "sg-leave-request",
+    "question": "휴가는 어떻게 신청하나요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/02_휴가규정.md · 5절",
+    "sort_order": 50
+  },
+  {
+    "id": "sg-payday",
+    "question": "급여일은 언제인가요?",
+    "category": "급여",
+    "source": "10_사내규정_감명본/04_급여.md · 1절",
+    "sort_order": 60
+  },
+  {
+    "id": "sg-payslip",
+    "question": "급여명세서는 어디서 보나요?",
+    "category": "급여",
+    "source": "10_사내규정_감명본/04_급여.md · 2절",
+    "sort_order": 70
+  },
+  {
+    "id": "sg-daily-share",
+    "question": "일일 업무 공유는 어떻게 하나요?",
+    "category": "업무 루틴",
+    "source": "10_사내규정_감명본/06_사무실출근과_업무루틴.md · 2절",
+    "sort_order": 80
+  },
+  {
+    "id": "sg-security-incident",
+    "question": "보안 사고가 나면 어떻게 하나요?",
+    "category": "보안",
+    "source": "10_사내규정_감명본/07_신규입사자_보안교육.md · 4절",
+    "sort_order": 90
+  },
+  {
+    "id": "sg-refresh-leave",
+    "question": "리프레시 휴가는 언제 받나요?",
+    "category": "복리후생",
+    "source": "10_사내규정_감명본/05_복리후생.md · 2절",
+    "sort_order": 100
+  },
+  {
+    "id": "sg-family-event",
+    "question": "경조휴가는 며칠인가요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/02_휴가규정.md · 6절",
+    "sort_order": 110
+  },
+  {
+    "id": "sg-checkup-leave",
+    "question": "건강검진 받을 때 공가를 쓸 수 있나요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/02_휴가규정.md · 7절",
+    "sort_order": 120
+  },
+  {
+    "id": "sg-break-time",
+    "question": "휴게시간은 어떻게 쓰나요?",
+    "category": "근태",
+    "source": "10_사내규정_감명본/01_근태규정.md · 3절 (2026-12-01 폐지 예정)",
+    "sort_order": 130
+  },
+  {
+    "id": "sg-outside-work",
+    "question": "외근할 때는 어떻게 기록하나요?",
+    "category": "근태",
+    "source": "10_사내규정_감명본/01_근태규정.md · 3절",
+    "sort_order": 140
+  },
+  {
+    "id": "sg-self-dev",
+    "question": "자기개발비는 어떻게 신청하나요?",
+    "category": "복리후생",
+    "source": "10_사내규정_감명본/05_복리후생.md · 1절 (08_개정이력.md 6절 어긋남)",
+    "sort_order": 150
+  },
+  {
+    "id": "sg-screen-lock",
+    "question": "화면 잠금은 몇 분으로 설정하나요?",
+    "category": "보안",
+    "source": "10_사내규정_감명본/07_신규입사자_보안교육.md · 2절 (08_개정이력.md 6절 어긋남)",
+    "sort_order": 160
+  },
+  {
+    "id": "sg-pc-check",
+    "question": "월간 PC 보안 점검은 무엇을 하나요?",
+    "category": "보안",
+    "source": "10_사내규정_감명본/07_신규입사자_보안교육.md · 5절",
+    "sort_order": 170
+  },
+  {
+    "id": "sg-short-work",
+    "question": "단축근로는 어떻게 신청하나요?",
+    "category": "휴가",
+    "source": "10_사내규정_감명본/03_맞춤휴가_휴직_단축근로.md · 2절 · 3절",
+    "sort_order": 180
+  }
+]
