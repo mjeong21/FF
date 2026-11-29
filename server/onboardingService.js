@@ -4,6 +4,7 @@ import { CURRENT_HIRE_ID, localDate } from './data/onboardingSeed.js';
 import { createChat, HR_FILE } from './onboardingChat.js';
 import { createDb, T } from './onboardingDb.js';
 import { createKb } from './onboardingKb.js';
+import { ApiError } from './overviewService.js';
 
 const FAQ_DAYS = 30;
 const FAQ_TOP = 5;
@@ -35,7 +36,11 @@ const toQuestion = (r) => ({
   answeredAt: r.answered_at ?? undefined,
 });
 
-export function createOnboardingService(env = process.env) {
+/**
+ * @param {{ onEscalated?: (question) => Promise<void>, onAnswered?: (question) => Promise<void> }} [hooks]
+ *   미답변 질문이 생기거나 답이 등록될 때 부른다 (Overview 업무 항목과 맞추는 데 쓴다). 실패해도 온보딩 동작은 계속한다
+ */
+export function createOnboardingService(env = process.env, hooks = {}) {
   const db = createDb(env);
   const kb = createKb(env);
   const chat = createChat(env, kb);
@@ -183,7 +188,7 @@ export function createOnboardingService(env = process.env) {
   async function setCheck({ hireId = CURRENT_HIRE_ID, itemId, done }) {
     const items = await db.all(T.items);
     if (!items.some((it) => it.id === itemId))
-      throw new Error(`체크리스트 항목이 없습니다: ${itemId}`);
+      throw new ApiError(404, 'not_found', `체크리스트 항목이 없습니다: ${itemId}`);
     await db.put(T.progress, [
       {
         id: `${hireId}:${itemId}`,
@@ -221,7 +226,11 @@ export function createOnboardingService(env = process.env) {
       created_at: new Date().toISOString(),
     };
     await db.put(T.questions, [row]);
-    return toQuestion(row);
+    const question = toQuestion(row);
+    await hooks
+      .onEscalated?.(question)
+      .catch((e) => console.warn(`[onboarding] 업무 항목 등록 실패: ${e.message}`));
+    return question;
   }
 
   /** 입사자 질문 → 답변. 답하지 못했거나 문서끼리 다르면 미답변 질문으로 넘기고, 모든 질문을 기록한다 */
@@ -272,11 +281,14 @@ export function createOnboardingService(env = process.env) {
   /** HR 공식 답변 등록. 반영 범위가 전체면 규정 색인에 넣어 도우미가 다음부터 바로 답하게 한다 */
   async function answerQuestion(id, { answer, source = '', scope = 'all' }) {
     const row = (await db.all(T.questions)).find((q) => q.id === id);
-    if (!row) throw new Error(`질문이 없습니다: ${id}`);
+    if (!row) throw new ApiError(404, 'not_found', `질문이 없습니다: ${id}`);
     const text = String(answer ?? '').trim();
-    if (text.length < 10) throw new Error('답변을 10자 이상 입력하세요');
+    if (text.length < 10)
+      throw new ApiError(400, 'invalid_input', '입력값을 확인하세요', {
+        answer: '답변을 10자 이상 입력하세요',
+      });
     if (!['all', 'single'].includes(scope))
-      throw new Error(`반영 범위가 올바르지 않습니다: ${scope}`);
+      throw new ApiError(400, 'invalid_input', '입력값을 확인하세요', { scope: 'all | single' });
     const next = {
       ...row,
       status: 'answered',
@@ -300,6 +312,9 @@ export function createOnboardingService(env = process.env) {
         notes: { hr_source: next.source || null, question_id: id },
       });
     }
+    await hooks
+      .onAnswered?.(toQuestion(next))
+      .catch((e) => console.warn(`[onboarding] 업무 항목 완료 처리 실패: ${e.message}`));
     return { question: toQuestion(next), indexed };
   }
 
@@ -317,5 +332,15 @@ export function createOnboardingService(env = process.env) {
     return { count: targets.length, remindedAt, names: targets.map((t) => t.name) };
   }
 
-  return { getState, setCheck, ask, answerQuestion, remind };
+  /** Overview 의 온보딩 카드에 쓰는 요약 */
+  async function summary() {
+    const { list, total } = await hiresWithProgress();
+    const done = list.reduce((s, h) => s + h.done, 0);
+    return {
+      hires: list.length,
+      avgRate: list.length && total ? Math.round((done / (list.length * total)) * 100) : 0,
+    };
+  }
+
+  return { getState, setCheck, ask, answerQuestion, remind, summary };
 }

@@ -1,5 +1,4 @@
 import { delay, http, HttpResponse } from 'msw';
-import { overview } from './data/overview';
 import { recruiting } from './data/recruiting';
 import { probation } from './data/probation';
 import { oneOnOne } from './data/oneOnOne';
@@ -12,9 +11,9 @@ const get = (path, data) =>
   });
 
 export const handlers = [
-  get('/api/overview', overview),
+  // /api/overview · /api/work-items 도 서버 미들웨어(server/api.js)가 응답한다
   get('/api/recruiting', recruiting),
-  // /api/onboarding/* 는 목업이 아니라 Vite 서버 미들웨어(server/onboardingApi.js)가 응답한다
+  // /api/onboarding/* 는 목업이 아니라 Vite 서버 미들웨어(server/api.js)가 응답한다
   get('/api/probation', probation),
   get('/api/one-on-one', oneOnOne),
   get('/api/offboarding', offboarding),

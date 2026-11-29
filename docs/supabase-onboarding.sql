@@ -129,3 +129,29 @@ grant select, insert, update, delete on
   public.onboarding_hires, public.onboarding_checklist_items, public.onboarding_checklist_progress,
   public.onboarding_questions, public.onboarding_chat_log
   to service_role;
+
+-- ── 4. Overview (통합 HR AI 운영 현황) — 업무 항목 ───────────────────────────
+-- AI 가 초안 · 분석을 만든 뒤 사람이 검토 · 판단해야 하는 일 한 건이 한 행이다. 화면의 지표 4개는 이 테이블을 센 값이다.
+-- 비어 있으면 서버가 처음 읽을 때 데모용 128건(server/data/overviewSeed.js)을 오늘 날짜 기준으로 넣는다.
+-- 다시 만들려면: npm run seed:overview -- --reset
+create table if not exists public.hr_work_items (
+  id               text primary key,
+  mission          text not null check (mission in ('recruiting', 'onboarding', 'probation', 'one-on-one', 'offboarding')),
+  stage            text not null default 'hr_review' check (stage in ('hr_review', 'leader_decision', 'done')),
+  subject          text not null,                 -- 대상 / 안건
+  detail           text,
+  ai_status        text,                          -- 'AI 분석 완료' 같은 표시 문구
+  decision_label   text,                          -- 필요한 의사결정 문구
+  action_label     text,                          -- 바로가기 문구
+  path             text,                          -- 눌렀을 때 갈 앱 안의 경로
+  due_date         date not null,                 -- 검토 기한
+  ai_generated_at  timestamptz not null default now(),  -- AI 가 초안 · 분석을 만든 때
+  completed_at     timestamptz,                   -- done 으로 바뀐 때
+  source_ref       text                           -- 짝이 되는 원본 기록 (예: onboarding_questions:<id>)
+);
+create index if not exists hr_work_items_stage_due_idx on public.hr_work_items (stage, due_date);
+create index if not exists hr_work_items_mission_idx on public.hr_work_items (mission);
+create index if not exists hr_work_items_ai_generated_idx on public.hr_work_items (ai_generated_at desc);
+
+alter table public.hr_work_items enable row level security;
+grant select, insert, update, delete on public.hr_work_items to service_role;

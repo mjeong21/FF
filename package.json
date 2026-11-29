@@ -14,7 +14,8 @@
     "embed": "services/embedding/serve.sh",
     "embed:test": "services/embedding/test.sh",
     "litellm": "services/litellm/serve.sh",
-    "claude-local": "node services/claude-local/server.mjs"
+    "claude-local": "node services/claude-local/server.mjs",
+    "seed:overview": "node --env-file-if-exists=.env.local scripts/seed-overview.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",

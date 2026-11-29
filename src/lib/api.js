@@ -2,16 +2,34 @@ import { useQuery } from '@tanstack/react-query';
 
 export async function fetchJson(url, init) {
   const res = await fetch(url, init);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    // 서버가 { error: { message } } 로 이유를 알려 주면 그 문장을 쓴다
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error?.message ?? `${res.status} ${res.statusText}`);
+  }
   return res.json();
 }
 
 /** 미션별 화면 데이터 조회 */
+/** Overview 는 목업이 아니라 서버 미들웨어(server/api.js → Supabase hr_work_items)에서 읽는다 */
 export const useOverview = () =>
-  useQuery({ queryKey: ['overview'], queryFn: () => fetchJson('/api/overview') });
+  useQuery({
+    queryKey: ['overview'],
+    queryFn: () => fetchJson('/api/overview'),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+/** 업무 항목 목록 — view 는 Overview 지표와 같은 범위 (hr-review | leader-decision | pending | ai | weekly) */
+export const useWorkItems = (view) =>
+  useQuery({
+    queryKey: ['work-items', view],
+    queryFn: () => fetchJson(`/api/work-items?view=${encodeURIComponent(view)}&limit=500`),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
 export const useRecruiting = () =>
   useQuery({ queryKey: ['recruiting'], queryFn: () => fetchJson('/api/recruiting') });
-/** 온보딩은 목업이 아니라 서버 미들웨어(server/onboardingApi.js → Supabase)에서 읽는다. 화면에 들어올 때마다 새로 읽는다 */
+/** 온보딩은 목업이 아니라 서버 미들웨어(server/api.js → Supabase)에서 읽는다. 화면에 들어올 때마다 새로 읽는다 */
 export const useOnboarding = () =>
   useQuery({
     queryKey: ['onboarding'],
@@ -20,7 +38,7 @@ export const useOnboarding = () =>
     gcTime: 0,
     refetchOnMount: 'always',
   });
-/** 온보딩 도우미 제시질문 — 서버 미들웨어가 Supabase 에서 읽는다 (server/onboardingApi.js). 실패해도 화면은 그대로 동작 */
+/** 온보딩 도우미 제시질문 — 서버 미들웨어가 Supabase 에서 읽는다 (server/api.js). 실패해도 화면은 그대로 동작 */
 export const useOnboardingSuggestions = () =>
   useQuery({
     queryKey: ['onboarding', 'suggestions'],

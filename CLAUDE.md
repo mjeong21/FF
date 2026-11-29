@@ -22,6 +22,7 @@ npx prettier --write <파일>   # Tailwind 클래스 정렬 포함 (.prettierrc)
 npm run seed:suggestions      # 제시질문 내장 목록 → Supabase (-- --dry 로 미리 보기)
 npm run index:onboarding      # 데이터팩 규정 → 문단 → BGE-M3 임베딩 → Supabase (-- --dry / -- --full)
 npm run eval:onboarding       # 챗봇 평가 질문 세트 (-- --llm 이면 LiteLLM 포함)
+npm run seed:overview         # Overview 데모 데이터 (-- --reset 모두 지우고 다시 / -- --dry)
 ```
 
 - `VITE_USE_MOCKS=false npm run dev` — MSW를 끄고 실제 `/api/*`로 요청을 보낸다.
@@ -33,7 +34,9 @@ npm run eval:onboarding       # 챗봇 평가 질문 세트 (-- --llm 이면 Lit
 
 스택: Vite 6 · React 19 (JSX, **TypeScript 없음**) · Tailwind v4 · React Router v7 · TanStack Query v5 · Zustand · MSW 2. import 별칭 `@/` → `src/`.
 
-**데이터 흐름.** 온보딩을 뺀 5개 화면은 백엔드가 없다: `src/mocks/handlers.js`가 `GET /api/<mission>`을 `src/mocks/data/*.js` fixture로 응답하고, 쓰기 동작은 화면 로컬 상태다. **온보딩만 실제 서버 코드와 DB를 쓴다** — `/api/onboarding/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/`)가 응답하고 Supabase에 저장한다(아래 «온보딩 챗봇»).
+**데이터 흐름.** 채용·수습평가·원온원·오프보딩 화면은 백엔드가 없다: `src/mocks/handlers.js`가 `GET /api/<mission>`을 `src/mocks/data/*.js` fixture로 응답하고, 쓰기 동작은 화면 로컬 상태다. **Overview와 온보딩은 실제 서버 코드와 DB를 쓴다** — `/api/overview`·`/api/work-items`·`/api/onboarding/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다. API 전체는 [docs/api-design.md](docs/api-design.md).
+
+**Overview는 저장된 숫자가 아니라 집계다.** `hr_work_items`(AI 초안을 사람이 검토·판단하는 일 한 건 = 한 행, 단계 `hr_review` → `leader_decision` → `done`)를 `server/overviewService.js`가 매번 세어 지표 4개·미션 카드·오늘의 대기 목록을 만든다. 단계는 `POST /api/work-items/<id>/transition`으로만 바꾼다(`completed_at`을 함께 맞춰야 완료율이 맞는다). 온보딩의 미답변 질문은 생길 때 업무 항목으로 등록되고 답이 등록되면 완료된다(`server/api.js`의 훅, id `wi-q-<질문 id>`). 지표 카드는 `/work-items?view=…`(`WorkItemsPage.jsx`)로 이어지고, 그 목록은 `listItems({ view })`가 지표와 같은 함수(`aiRecentOf`·`weeklyOf`)로 만들어 건수가 항상 일치한다. 데모 데이터 128건은 테이블이 비면 자동으로 들어가고, 지표가 날짜를 따라 움직이므로 `npm run seed:overview -- --reset`으로 다시 맞춘다.
 
 **라우트 `handle`이 헤더를 만든다.** `src/app/router.jsx`의 각 라우트 `handle`(`title`, `description`, `privacy`, `back`, `scope`, `roleScope`)을 `AppShell`이 읽어 `Header`에 넘긴다. 페이지 안에 타이틀 영역을 따로 만들지 않는다.
 
@@ -86,11 +89,11 @@ npm run eval:onboarding       # 챗봇 평가 질문 세트 (-- --llm 이면 Lit
 
 ### 서버 측 코드와 Supabase (구현됨)
 
-브라우저에 키를 내보내지 않으려고 서버 측 코드를 `server/`에 두고 **Vite dev·preview 서버의 미들웨어**로 붙였다(`vite.config.js` → `server/onboardingApi.js`). `vite build` 산출물에는 들어가지 않으므로 정적 호스팅에서는 동작하지 않는다(로컬 실행 전용). 챗봇의 검색·LLM 호출도 같은 자리에 추가한다.
+브라우저에 키를 내보내지 않으려고 서버 측 코드를 `server/`에 두고 **Vite dev·preview 서버의 미들웨어**로 붙였다(`vite.config.js` → `server/api.js`). `vite build` 산출물에는 들어가지 않으므로 정적 호스팅에서는 동작하지 않는다(로컬 실행 전용). 챗봇의 검색·LLM 호출도 같은 자리에 추가한다.
 
 - 설정은 `.env.local`(커밋 안 함, 양식은 `.env.example`). `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY`는 **`VITE_` 접두사 없이** 둔다.
 - Supabase는 SDK 없이 REST(PostgREST)로 직접 부른다(`server/supabase.js`). 테이블·권한·벡터 검색 함수는 `docs/supabase-onboarding.sql`을 SQL Editor에서 한 번 실행해 만든다. RLS를 켜고 정책을 두지 않아 서버 키로만 접근된다.
-- **HR 화면 테이블**(SQL 3절): `onboarding_hires`·`onboarding_checklist_items`·`onboarding_checklist_progress`·`onboarding_questions`·`onboarding_chat_log`. 저장소 계층은 `server/onboardingDb.js` — 테이블을 통째로 읽고 id 기준 upsert만 쓴다. 입사자 테이블이 비어 있으면 처음 읽을 때 예시 데이터를 넣는다. **Supabase 설정이 없거나 테이블을 못 읽으면 메모리(예시 데이터)로 동작**하고 30초마다 다시 확인한다(`GET /api/onboarding`의 `store`·`storeReason`으로 확인). 메모리 내용은 서버가 다시 뜨면 사라진다.
+- **HR 화면 테이블**(SQL 3절): `onboarding_hires`·`onboarding_checklist_items`·`onboarding_checklist_progress`·`onboarding_questions`·`onboarding_chat_log`. 저장소 계층은 `server/db.js`(`createStore`, 온보딩은 `server/onboardingDb.js`가 감쌈) — 테이블을 통째로 읽고 id 기준 upsert만 쓴다. 입사자 테이블이 비어 있으면 처음 읽을 때 예시 데이터를 넣는다. **Supabase 설정이 없거나 테이블을 못 읽으면 메모리(예시 데이터)로 동작**하고 30초마다 다시 확인한다(`GET /api/onboarding`의 `store`·`storeReason`으로 확인). 메모리 내용은 서버가 다시 뜨면 사라진다.
 - «미완료자 리마인드»는 메신저 연동이 없어 `reminded_at` 기록만 한다. «독려 필요»는 입사 5일차 이후 완료율 50% 미만(`onboardingService.js` 상수).
 - **제시질문** `onboarding_suggestions`: `GET /api/onboarding/suggestions`가 `active` 행을 `sort_order` 순으로 읽는다(60초 캐시). 설정이 없거나 실패하면 `server/data/onboardingSuggestions.json`으로 대신 응답하고 응답의 `store`가 `seed`가 된다. 화면(`HelperChat`)은 이미 물어본 질문을 빼고 최대 10개를 보여 준다.
 - **규정 색인** `onboarding_kb_chunks`: `scripts/index-onboarding.mjs`가 규정 8개 파일을 `##`·`###` 단위로 나누고(45문단) BGE-M3(1024차원, 길이 1 정규화)로 임베딩해 올린다. `content_hash`가 같은 문단은 다시 임베딩하지 않는다. `notes`에 «문서끼리 어긋남»·«시행 예정 변경» 표시가 들어간다. 사본은 `tmp/onboarding-index.json`.

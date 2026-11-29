@@ -1,8 +1,8 @@
 # HR AI Workspace — 실행 방법
 
-HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입니다. 채용·수습평가·원온원·오프보딩 화면은 목업 데이터로 동작하고, **온보딩 화면은 실제 서버 코드와 DB(Supabase), 로컬 AI 서비스**를 씁니다.
+HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입니다. 채용·수습평가·원온원·오프보딩 화면은 목업 데이터로 동작하고, **Overview와 온보딩 화면은 실제 서버 코드와 DB(Supabase)** 를 씁니다. 온보딩 도우미는 로컬 AI 서비스도 씁니다.
 
-화면·컴포넌트 규칙은 [SPEC.md](SPEC.md), 코드 구조는 [CLAUDE.md](CLAUDE.md)에 있습니다.
+화면·컴포넌트 규칙은 [SPEC.md](SPEC.md), 코드 구조는 [CLAUDE.md](CLAUDE.md), 데이터 입력 API는 [docs/api-design.md](docs/api-design.md)에 있습니다.
 
 ## 1. 한눈에 보기
 
@@ -100,6 +100,7 @@ pbcopy < docs/supabase-onboarding.sql   # 파일에서 바로 클립보드로 �
 | `onboarding_hires` · `onboarding_checklist_items` · `onboarding_checklist_progress` | 입사자, 체크리스트 항목, 입사자별 체크 상태 |
 | `onboarding_questions` | 도우미가 답하지 못해 HR에 넘긴 질문과 HR의 답 |
 | `onboarding_chat_log` | 도우미에 들어온 질문 기록 (자주 묻는 질문 순위의 원천) |
+| `hr_work_items` | Overview의 업무 항목. 지표 4개와 대기 목록이 이 테이블에서 계산됩니다 |
 
 `vector` 확장과 벡터 검색 함수 `match_onboarding_kb`도 함께 만들어집니다.
 
@@ -238,6 +239,32 @@ grant select, insert, update, delete on
   public.onboarding_hires, public.onboarding_checklist_items, public.onboarding_checklist_progress,
   public.onboarding_questions, public.onboarding_chat_log
   to service_role;
+
+-- ── 4. Overview (통합 HR AI 운영 현황) — 업무 항목 ───────────────────────────
+-- AI 가 초안 · 분석을 만든 뒤 사람이 검토 · 판단해야 하는 일 한 건이 한 행이다. 화면의 지표 4개는 이 테이블을 센 값이다.
+-- 비어 있으면 서버가 처음 읽을 때 데모용 128건(server/data/overviewSeed.js)을 오늘 날짜 기준으로 넣는다.
+-- 다시 만들려면: npm run seed:overview -- --reset
+create table if not exists public.hr_work_items (
+  id               text primary key,
+  mission          text not null check (mission in ('recruiting', 'onboarding', 'probation', 'one-on-one', 'offboarding')),
+  stage            text not null default 'hr_review' check (stage in ('hr_review', 'leader_decision', 'done')),
+  subject          text not null,                 -- 대상 / 안건
+  detail           text,
+  ai_status        text,                          -- 'AI 분석 완료' 같은 표시 문구
+  decision_label   text,                          -- 필요한 의사결정 문구
+  action_label     text,                          -- 바로가기 문구
+  path             text,                          -- 눌렀을 때 갈 앱 안의 경로
+  due_date         date not null,                 -- 검토 기한
+  ai_generated_at  timestamptz not null default now(),  -- AI 가 초안 · 분석을 만든 때
+  completed_at     timestamptz,                   -- done 으로 바뀐 때
+  source_ref       text                           -- 짝이 되는 원본 기록 (예: onboarding_questions:<id>)
+);
+create index if not exists hr_work_items_stage_due_idx on public.hr_work_items (stage, due_date);
+create index if not exists hr_work_items_mission_idx on public.hr_work_items (mission);
+create index if not exists hr_work_items_ai_generated_idx on public.hr_work_items (ai_generated_at desc);
+
+alter table public.hr_work_items enable row level security;
+grant select, insert, update, delete on public.hr_work_items to service_role;
 ```
 
 </details>
@@ -248,7 +275,13 @@ grant select, insert, update, delete on
 npm run seed:suggestions
 ```
 
-입사자·체크리스트 예시 데이터는 웹 앱이 처음 뜰 때 테이블이 비어 있으면 자동으로 들어갑니다.
+입사자·체크리스트 예시 데이터와 Overview 데모 데이터(업무 항목 128건)는 웹 앱이 처음 뜰 때 테이블이 비어 있으면 자동으로 들어갑니다.
+
+Overview 지표는 날짜를 따라 움직입니다(기한, 최근 7일, 최근 30일). 시연 당일에 아래 명령으로 14건 · 7건 · 128건 · 92%로 다시 맞춥니다. 업무 항목을 모두 지우고 다시 넣습니다.
+
+```bash
+npm run seed:overview -- --reset
+```
 
 ### 3-4. 규정 색인
 
@@ -347,6 +380,7 @@ npm run eval:onboarding -- --llm   # LiteLLM → Claude까지 포함 (2~3분)
 | `npm run embed` / `npm run embed:test` | 임베딩 서버 실행 / 확인 |
 | `npm run claude-local` | Claude 로컬 브리지 실행 |
 | `npm run litellm` | LiteLLM 게이트웨이 실행 |
+| `npm run seed:overview` | Overview 데모 데이터 넣기 (`-- --reset` 모두 지우고 다시, `-- --dry` 미리 보기) |
 | `npm run seed:suggestions` | 제시질문을 Supabase에 올림 (`-- --dry`로 미리 보기) |
 | `npm run index:onboarding` | 규정을 색인해 Supabase에 올림 (`-- --dry` 미리 보기, `-- --full` 전부 다시) |
 | `npm run eval:onboarding` | 도우미 평가 질문 세트 (`-- --llm`이면 Claude 포함) |
@@ -357,6 +391,7 @@ npm run eval:onboarding -- --llm   # LiteLLM → Claude까지 포함 (2~3분)
 |---|---|
 | `npm run dev`가 포트 오류로 멈춤 | 19070을 쓰는 프로세스가 있음: `lsof -nP -iTCP:19070 -sTCP:LISTEN` |
 | 제시질문이 Supabase가 아닌 내장 목록에서 나옴 | `curl -s http://localhost:19070/api/onboarding/suggestions`의 `store`와 `error` 확인. `.env.local` 값, `npm run seed:suggestions` 실행 여부 |
+| Overview 숫자가 14 · 7 · 128 · 92%가 아님 | 날짜가 지나 범위가 움직였거나 항목이 추가된 것. `npm run seed:overview -- --reset` |
 | `"store":"memory"` | SQL을 끝까지 실행했는지, `.env.local`의 키가 맞는지. 고친 뒤 30초 안에 자동으로 전환됨 |
 | 답할 수 있는 질문인데 «HR 담당자 전달됨» | 임베딩 서버(19050)가 떠 있는지, `npm run index:onboarding`을 실행했는지 |
 | 답이 길고 원문 그대로 나옴 («규정 원문 안내») | 브리지(19065)와 LiteLLM(19060)이 둘 다 떠 있는지 |

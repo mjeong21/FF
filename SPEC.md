@@ -341,7 +341,7 @@ Tailwind 기본 스페이싱(1 = 4px)이 디자인 시스템 4/8px 리듬과 일
 
 | roleScope | 칩 | 상태 (`useUiStore`) | 적용 화면 |
 |---|---|---|---|
-| `'work'` | HR 담당자 / 현업 리더 | `role` | 채용, 수습평가, 오프보딩 |
+| `'work'` | HR 담당자 / 현업 리더 | `role` | 채용, 수습평가, 오프보딩, 검토 · 의사결정 업무 |
 | `'onboarding'` | HR 담당자 / 신규 입사자 | `onboardingRole` | 온보딩 메인 |
 | 미지정 | 숨김 | — | Overview, 원온원, 온보딩 하위 화면 3개(HR 전용), 404 |
 
@@ -556,6 +556,7 @@ export const formatPercent = (n, digits = 1) =>
 | 경로 | 메뉴 | 주요 화면 (구현 파일) |
 |---|---|---|
 | `/` | Overview | KPI 4개, 5대 미션 카드, 오늘의 검토·의사결정 대기 표 (`features/overview`) |
+| `/work-items?view=` | └ 검토 · 의사결정 업무 | Overview 지표 카드를 누르면 오는 목록. 보기 전환(HR 검토 대기 · 리더 판단 대기 · 전체 대기 · AI 처리 · 주간 완료율 대상), 단계 처리 버튼은 담당 역할일 때만 표시 (`features/overview/WorkItemsPage.jsx`) |
 | `/recruiting` | 채용 (Recruiting) · MISSION 01 | JD 선택·이력서 업로드 → 지원자 표(필터) → AI 적합성 분석 + HR 검토 / 리더 채용 판단 (`features/recruiting`) |
 | `/onboarding` | 온보딩 (Onboarding) · MISSION 02 | 입사자 화면 미리보기(온보딩 도우미 챗봇 + 1주차 체크리스트 20개) + **HR 담당자 화면** 카드 3개 → 하위 화면 이동 (`features/onboarding`) |
 | `/onboarding/questions` | └ 답하지 못한 질문과 답 등록 (HR 전용) | 미답변 질문 목록 → AI 추천 답변 초안 → HR 공식 답변·출처·반영 범위 등록 |
@@ -566,11 +567,12 @@ export const formatPercent = (n, digits = 1) =>
 | `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
 
 - 데이터: `src/mocks/data/*.js` (MSW `GET /api/<mission>`), 조회 훅은 `src/lib/api.js`
+- Overview 는 목업이 아니라 서버(`GET /api/overview`, Supabase `hr_work_items`)의 집계다. 지표 4개·미션 카드 배지는 업무 항목 수에서 계산된다. 대기 목록은 기한이 오늘이거나 지난 건만 보여 주고(`오늘 N건 · 전체 대기 M건`), 기한 열에 `YYYY.MM.DD` 와 지났으면 `기한 지남`(error pill)을 표시한다
 - 온보딩은 목업이 아니라 서버 미들웨어(`server/`) + Supabase 를 쓴다. 화면 4개가 `stores/onboardingStore.js` 를 공유하고, `OnboardingBoundary` 가 화면에 들어올 때마다 `GET /api/onboarding` 으로 다시 적재한다
   - 챗봇: HR 등록 답(화면 지식베이스) → 없으면 서버(`POST /api/onboarding/ask`)가 사내 규정 색인에서 찾아 답변(+출처) / 근거가 없으면 답을 만들지 않고 HR 전달(미답변 질문 생성). 앞 질문에 이어지는 질문은 앞 답변의 근거 문단을 이어 쓴다
   - 답변 말풍선에는 정리된 답 아래 `규정 원문 보기 (N)` 버튼(secondary · sm)을 두고, 누르면 근거 문단 원문을 Dialog(lg)로 보여 준다. 원문은 사람이 쓴 글이므로 Dialog 안에서는 AI 색을 쓰지 않는다
   - 답변 말풍선 라벨: `AI 답변`(LLM이 문장 작성) · `규정 원문 안내`(LLM 없이 원문 인용) · `HR 등록 답변`. 문서끼리 어긋나거나 시행 예정 변경이 걸린 답은 말풍선 안에 `warning` 톤 안내를 넣고, 어긋남이면 `HR 담당자 전달됨` 말풍선을 함께 붙인다
-  - 제시질문: 입력창 위에 칩으로 **최대 10개** 표시. 이 대화에서 이미 물어본 질문(공백·문장부호 무시 비교)은 빼고 다음 순서의 질문으로 채운다. 목록은 `GET /api/onboarding/suggestions` (Vite 서버 미들웨어 `server/onboardingApi.js` → Supabase `onboarding_suggestions`, 실패 시 내장 목록). 칩은 `rounded-full border-outline-variant` + `type-label-md`, 누르면 그 질문을 바로 보낸다
+  - 제시질문: 입력창 위에 칩으로 **최대 10개** 표시. 이 대화에서 이미 물어본 질문(공백·문장부호 무시 비교)은 빼고 다음 순서의 질문으로 채운다. 목록은 `GET /api/onboarding/suggestions` (Vite 서버 미들웨어 `server/api.js` → Supabase `onboarding_suggestions`, 실패 시 내장 목록). 칩은 `rounded-full border-outline-variant` + `type-label-md`, 누르면 그 질문을 바로 보낸다
   - HR 답변 등록(반영 범위=전체) → 규정 색인에 추가 → 챗봇이 다음 질문부터 응답 + 질문 순위 '자동 응답' 전환
   - 체크리스트 체크 → DB 저장 → 입사자별 진행률·HR 카드 평균에 반영. 「독려 필요」= 입사 5일차 이후 완료율 50% 미만
   - 자주 묻는 질문 순위: 도우미 질문 기록(최근 30일)을 근거 문단별로 묶어 센 **집계**다. AI 분석이 아니므로 `AiDraftPanel` 이 아닌 일반 카드로 요약을 보여 준다

@@ -24,17 +24,28 @@ function Overview({ data }) {
         </p>
         <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {data.kpis.map((kpi) => (
-            <KpiCard
+            // 지표를 누르면 그 숫자를 이루는 업무 목록으로 간다
+            <Link
               key={kpi.id}
-              label={kpi.label}
-              value={`${formatNumber(kpi.value)}${kpi.unit}`}
-              description={kpi.description}
-              badge={
-                <StatusPill tone={kpi.badge.tone} icon={kpi.badge.tone === 'ai' ? Sparkles : undefined}>
-                  {kpi.badge.label}
-                </StatusPill>
-              }
-            />
+              to={kpi.path}
+              aria-label={`${kpi.label} ${kpi.value ?? '—'}${kpi.unit} — 목록 보기`}
+              className="group rounded-md"
+            >
+              <KpiCard
+                label={kpi.label}
+                value={kpi.value === null ? '—' : `${formatNumber(kpi.value)}${kpi.unit}`}
+                description={kpi.description}
+                className="transition-state group-hover:border-outline group-hover:bg-surface-container-low"
+                badge={
+                  <StatusPill
+                    tone={kpi.badge.tone}
+                    icon={kpi.badge.tone === 'ai' ? Sparkles : undefined}
+                  >
+                    {kpi.badge.label}
+                  </StatusPill>
+                }
+              />
+            </Link>
           ))}
         </div>
       </section>
@@ -80,10 +91,10 @@ function Overview({ data }) {
         <CardHeader
           className="border-b border-outline-variant px-6 py-4"
           title={<span id="queue-title">오늘의 검토 및 의사결정 대기 목록</span>}
-          description="AI 분석이 완료되어 HR 담당자 확인 또는 현업 리더 최종 판단이 필요한 항목입니다."
+          description="AI 분석이 완료되어 HR 담당자 확인 또는 현업 리더 최종 판단이 필요한 항목 가운데 기한이 오늘이거나 지난 건입니다."
           actions={
             <span className="type-mono-sm text-on-surface-variant tabular-nums">
-              총 {data.queue.length}건
+              오늘 {data.queue.length}건 · 전체 대기 {data.pendingTotal}건
             </span>
           }
         />
@@ -95,12 +106,23 @@ function Overview({ data }) {
                 <Th>대상 / 안건</Th>
                 <Th>AI 생성 상태</Th>
                 <Th>필요한 의사결정</Th>
+                <Th>기한</Th>
                 <Th align="right" className="pr-6">
                   바로가기
                 </Th>
               </tr>
             </THead>
             <TBody>
+              {data.queue.length === 0 && (
+                <tr>
+                  <Td
+                    colSpan={6}
+                    className="py-8 pl-6 text-center type-body-md text-on-surface-variant"
+                  >
+                    오늘 처리할 대기 건이 없습니다.
+                  </Td>
+                </tr>
+              )}
               {data.queue.map((q) => (
                 <Tr key={q.id} onActivate={() => navigate(q.path)}>
                   <Td className="pl-6 type-label-md text-primary">{q.mission}</Td>
@@ -115,6 +137,16 @@ function Overview({ data }) {
                   </Td>
                   <Td>
                     <StatusPill tone={q.decision.tone}>{q.decision.label}</StatusPill>
+                  </Td>
+                  <Td className="whitespace-nowrap">
+                    <span className="type-mono-sm text-on-surface tabular-nums">
+                      {formatDate(q.dueDate)}
+                    </span>
+                    {q.overdue && (
+                      <StatusPill tone="error" className="ml-2">
+                        기한 지남
+                      </StatusPill>
+                    )}
                   </Td>
                   <Td align="right" className="pr-6">
                     <Link

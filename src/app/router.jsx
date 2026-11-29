@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router';
 import AppShell from '@/layouts/AppShell';
 import OverviewPage from '@/features/overview/OverviewPage';
+import WorkItemsPage from '@/features/overview/WorkItemsPage';
 import RecruitingPage from '@/features/recruiting/RecruitingPage';
 import OnboardingPage from '@/features/onboarding/OnboardingPage';
 import UnansweredQuestionsPage from '@/features/onboarding/UnansweredQuestionsPage';
@@ -28,6 +29,16 @@ export const router = createBrowserRouter([
           title: 'Overview',
           description: '통합 HR AI 운영 현황',
           privacy: '민감정보 보호 모드',
+        },
+      },
+      {
+        path: 'work-items',
+        element: <WorkItemsPage />,
+        handle: {
+          title: '검토 · 의사결정 업무',
+          back: { to: '/', label: 'Overview' },
+          privacy: '민감정보 보호 모드',
+          roleScope: 'work',
         },
       },
       {

@@ -1,7 +1,13 @@
 import { cn } from '@/lib/cn';
 
 /** card-elevated 기본 카드 — SPEC §7.3 */
-export function Card({ as: Tag = 'article', interactive = false, padded = true, className, ...props }) {
+export function Card({
+  as: Tag = 'article',
+  interactive = false,
+  padded = true,
+  className,
+  ...props
+}) {
   return (
     <Tag
       className={cn(
@@ -16,7 +22,14 @@ export function Card({ as: Tag = 'article', interactive = false, padded = true, 
   );
 }
 
-export function CardHeader({ title, description, actions, as: Heading = 'h2', className, children }) {
+export function CardHeader({
+  title,
+  description,
+  actions,
+  as: Heading = 'h2',
+  className,
+  children,
+}) {
   return (
     <div className={cn('flex flex-wrap items-start justify-between gap-x-4 gap-y-2', className)}>
       <div className="flex min-w-0 flex-col gap-1">
@@ -45,9 +58,9 @@ export function CardFooter({ className, ...props }) {
 }
 
 /** card-interactive-2 (KPI 카드) */
-export function KpiCard({ label, value, badge, description }) {
+export function KpiCard({ label, value, badge, description, className }) {
   return (
-    <Card className="flex h-full flex-col justify-between gap-2 p-5">
+    <Card className={cn('flex h-full flex-col justify-between gap-2 p-5', className)}>
       <div className="flex items-center justify-between gap-2">
         <span className="type-label-md text-on-surface-variant">{label}</span>
         {badge}
