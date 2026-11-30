@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { EyeOff, Plus, RefreshCw, RefreshCcwDot } from 'lucide-react';
-import { simulateAi, useOneOnOne } from '@/lib/api';
+import { sendJson, simulateAi, useOneOnOne } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { toast } from '@/stores/toastStore';
@@ -44,12 +44,28 @@ function OneOnOne({ data }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const selected = data.records.find((r) => r.id === selectedId);
 
+  const setActionStatus = async (id, status) => {
+    try {
+      const saved = await sendJson('PATCH', `/api/one-on-one/actions/${encodeURIComponent(id)}`, {
+        status,
+      });
+      setActions((list) => list.map((x) => (x.id === id ? saved : x)));
+    } catch (e) {
+      toast(`상태를 저장하지 못했습니다: ${e.message}`);
+    }
+  };
+
   const resync = async () => {
     setSyncing(true);
     await simulateAi(1500);
-    setSync((s) => ({ ...s, lastSyncedAt: new Date().toISOString() }));
+    try {
+      const r = await sendJson('POST', '/api/one-on-one/sync');
+      setSync(r.sync);
+      toast(`Notion 면담 기록 ${r.sync.count}건을 재동기화하고 분석을 갱신했습니다.`);
+    } catch (e) {
+      toast(`동기화 시각을 저장하지 못했습니다: ${e.message}`);
+    }
     setSyncing(false);
-    toast(`Notion 면담 기록 ${sync.count}건을 재동기화하고 분석을 갱신했습니다.`);
   };
 
   return (
@@ -225,13 +241,7 @@ function OneOnOne({ data }) {
                             size="sm"
                             aria-label={`${a.title} 상태 변경`}
                             value={statusKey(a.status)}
-                            onChange={(e) =>
-                              setActions((list) =>
-                                list.map((x) =>
-                                  x.id === a.id ? { ...x, status: ACTION_STATUS[e.target.value] } : x,
-                                ),
-                              )
-                            }
+                            onChange={(e) => setActionStatus(a.id, e.target.value)}
                           >
                             {Object.entries(ACTION_STATUS).map(([k, v]) => (
                               <option key={k} value={k}>
@@ -255,13 +265,18 @@ function OneOnOne({ data }) {
         onOpenChange={setDialogOpen}
         leaders={data.leaders}
         source={selected.title}
-        onSubmit={(values) => {
-          setActions((list) => [
-            ...list,
-            { id: `A-${Date.now()}`, ...values, status: ACTION_STATUS.planned },
-          ]);
-          setDialogOpen(false);
-          toast(`후속 조치를 등록하고 ${values.owner}에게 공유했습니다.`);
+        onSubmit={async (values) => {
+          try {
+            const saved = await sendJson('POST', '/api/one-on-one/actions', {
+              ...values,
+              recordId: selected.id,
+            });
+            setActions((list) => [...list, saved]);
+            setDialogOpen(false);
+            toast(`후속 조치를 등록하고 ${values.owner}에게 공유했습니다.`);
+          } catch (e) {
+            toast(`후속 조치를 등록하지 못했습니다: ${e.message}`);
+          }
         }}
       />
     </div>

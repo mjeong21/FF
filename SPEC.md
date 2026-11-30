@@ -566,7 +566,7 @@ export const formatPercent = (n, digits = 1) =>
 | `/one-on-one` | 원온원 (1:1 Meeting) · MISSION 04 | Notion 동기화 상태, AI 키워드, 팀별 이슈 누적 막대, 면담 기록·AI 차기 질문, 후속 조치 등록 (`features/one-on-one`) |
 | `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
 
-- 데이터: `src/mocks/data/*.js` (MSW `GET /api/<mission>`), 조회 훅은 `src/lib/api.js`
+- 데이터: 채용·수습평가·원온원·오프보딩도 목업이 아니라 서버(`GET /api/<mission>`, `server/missionService.js` → Supabase)에서 읽는다. 화면에 들어올 때마다 새로 읽고, 저장·판단 버튼은 서버에 쓴 뒤 돌려받은 기록으로 화면 상태를 바꾼다(실패하면 토스트로 이유를 알린다). 조회 훅과 `sendJson` 은 `src/lib/api.js`, 예시 데이터는 `server/data/missions/`
 - Overview 는 목업이 아니라 서버(`GET /api/overview`, Supabase `hr_work_items`)의 집계다. 지표 4개·미션 카드 배지는 업무 항목 수에서 계산된다. 대기 목록은 기한이 오늘이거나 지난 건만 보여 주고(`오늘 N건 · 전체 대기 M건`), 기한 열에 `YYYY.MM.DD` 와 지났으면 `기한 지남`(error pill)을 표시한다
 - 온보딩은 목업이 아니라 서버 미들웨어(`server/`) + Supabase 를 쓴다. 화면 4개가 `stores/onboardingStore.js` 를 공유하고, `OnboardingBoundary` 가 화면에 들어올 때마다 `GET /api/onboarding` 으로 다시 적재한다
   - 챗봇: HR 등록 답(화면 지식베이스) → 없으면 서버(`POST /api/onboarding/ask`)가 사내 규정 색인에서 찾아 답변(+출처) / 근거가 없으면 답을 만들지 않고 HR 전달(미답변 질문 생성). 앞 질문에 이어지는 질문은 앞 답변의 근거 문단을 이어 쓴다

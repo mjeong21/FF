@@ -6,8 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 HR AI Workspace — 코드프레소 HR 에이전트 과제(FDE 기업 과제 1)의 **React 프런트엔드**. 원격은 `https://github.com/mjeong21/FF.git`, 팀 공용 저장소다.
 
-- 이 작업 폴더의 브랜치는 `feature/onboarding-agent`이고 **담당 범위는 온보딩 메뉴**(`src/features/onboarding/`, `src/stores/onboardingStore.js`, `src/mocks/data/onboarding.js`)다. 채용·수습평가·원온원·오프보딩 화면과 공용 컴포넌트(`components/ui`, `components/shell`)는 다른 팀원(프런트 담당 김혜정) 영역이므로, 온보딩에 꼭 필요한 경우가 아니면 고치지 않는다.
-- **가장 중요한 구현 대상은 온보딩 AI 챗봇**이다. 지금은 키워드 매칭 목업이고, 이를 실제 RAG 챗봇으로 바꾸는 것이 이 브랜치의 목표다(아래 «온보딩 챗봇» 참고).
+- 이 작업 폴더의 브랜치는 `feature/onboarding-agent`이고 **담당 범위는 온보딩 메뉴**(`src/features/onboarding/`, `src/stores/onboardingStore.js`)와 서버 측 코드(`server/`)다. 채용·수습평가·원온원·오프보딩 화면과 공용 컴포넌트(`components/ui`, `components/shell`)는 다른 팀원(프런트 담당 김혜정) 영역이므로, 온보딩에 꼭 필요한 경우가 아니면 고치지 않는다.
+- **가장 중요한 구현 대상은 온보딩 AI 챗봇**이다(아래 «온보딩 챗봇» 참고).
 - 문서·UI 문구·커밋 메시지는 한국어. 커밋은 `feat(onboarding): …`, `docs: …` 형식.
 - [SPEC.md](SPEC.md)가 화면·컴포넌트·디자인 토큰의 **단일 기준**이다. UI를 만들거나 고치기 전에 해당 절을 읽고, 화면 구조·규칙이 바뀌면 SPEC.md도 같이 고친다(기존 커밋들이 그렇게 해 왔다).
 
@@ -15,7 +15,7 @@ HR AI Workspace — 코드프레소 HR 에이전트 과제(FDE 기업 과제 1)�
 
 ```bash
 npm install
-npm run dev        # Vite 개발 서버 http://localhost:19070 (고정 포트). MSW 목업 API가 자동으로 켜진다
+npm run dev        # Vite 개발 서버 http://localhost:19070 (고정 포트). /api/* 는 서버 미들웨어가 응답한다
 npm run build
 npm run preview
 npx prettier --write <파일>   # Tailwind 클래스 정렬 포함 (.prettierrc)
@@ -23,6 +23,7 @@ npm run seed:suggestions      # 제시질문 내장 목록 → Supabase (-- --dr
 npm run index:onboarding      # 데이터팩 규정 → 문단 → BGE-M3 임베딩 → Supabase (-- --dry / -- --full)
 npm run eval:onboarding       # 챗봇 평가 질문 세트 (-- --llm 이면 LiteLLM 포함)
 npm run seed:overview         # Overview 데모 데이터 (-- --reset 모두 지우고 다시 / -- --dry)
+npm run seed:missions         # 채용·수습평가·원온원·오프보딩 예시 데이터 (-- --reset / -- --dry)
 ```
 
 - `VITE_USE_MOCKS=false npm run dev` — MSW를 끄고 실제 `/api/*`로 요청을 보낸다.
@@ -34,7 +35,9 @@ npm run seed:overview         # Overview 데모 데이터 (-- --reset 모두 지
 
 스택: Vite 6 · React 19 (JSX, **TypeScript 없음**) · Tailwind v4 · React Router v7 · TanStack Query v5 · Zustand · MSW 2. import 별칭 `@/` → `src/`.
 
-**데이터 흐름.** 채용·수습평가·원온원·오프보딩 화면은 백엔드가 없다: `src/mocks/handlers.js`가 `GET /api/<mission>`을 `src/mocks/data/*.js` fixture로 응답하고, 쓰기 동작은 화면 로컬 상태다. **Overview와 온보딩은 실제 서버 코드와 DB를 쓴다** — `/api/overview`·`/api/work-items`·`/api/onboarding/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다. API 전체는 [docs/api-design.md](docs/api-design.md).
+**데이터 흐름.** 모든 화면이 실제 서버 코드와 DB를 쓴다 — `/api/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다(MSW 핸들러 목록은 비어 있다). API 전체는 [docs/api-design.md](docs/api-design.md).
+
+**채용·수습평가·원온원·오프보딩**은 `server/missionService.js` 하나가 맡는다(테이블은 SQL 5절, 예시 데이터는 `server/data/missions/`). 열 이름은 API 필드를 snake_case로 바꾼 것이라 `TABLES` 표에 필드를 추가하고 SQL에 열을 추가하면 된다. 화면은 받은 데이터를 `useState` 초깃값으로 쓰므로 조회 훅이 캐시 없이 매번 새로 읽고(`src/lib/api.js`의 `fresh`), 쓰기는 `sendJson`으로 보낸 뒤 서버가 돌려준 기록으로 상태를 바꾼다. 지원자·수습 대상자·오프보딩 보고서의 검토 단계가 바뀌면 `source_ref`가 같은 Overview 업무 항목의 단계도 바뀐다(`overviewService.syncLinked`). «AI 분석 실행»·«질문 재생성»·«Notion 재동기화»는 아직 시각만 기록하는 흉내다.
 
 **Overview는 저장된 숫자가 아니라 집계다.** `hr_work_items`(AI 초안을 사람이 검토·판단하는 일 한 건 = 한 행, 단계 `hr_review` → `leader_decision` → `done`)를 `server/overviewService.js`가 매번 세어 지표 4개·미션 카드·오늘의 대기 목록을 만든다. 단계는 `POST /api/work-items/<id>/transition`으로만 바꾼다(`completed_at`을 함께 맞춰야 완료율이 맞는다). 온보딩의 미답변 질문은 생길 때 업무 항목으로 등록되고 답이 등록되면 완료된다(`server/api.js`의 훅, id `wi-q-<질문 id>`). 지표 카드는 `/work-items?view=…`(`WorkItemsPage.jsx`)로 이어지고, 그 목록은 `listItems({ view })`가 지표와 같은 함수(`aiRecentOf`·`weeklyOf`)로 만들어 건수가 항상 일치한다. 데모 데이터 128건은 테이블이 비면 자동으로 들어가고, 지표가 날짜를 따라 움직이므로 `npm run seed:overview -- --reset`으로 다시 맞춘다.
 

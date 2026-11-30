@@ -12,7 +12,10 @@
 | 온보딩 › 체크리스트 | 체크 | — | `onboarding_checklist_progress` | **구현** |
 | 온보딩 › 답 등록 | HR 공식 답변, 출처, 반영 범위 | 답을 규정 색인에 추가 | `onboarding_questions`, `onboarding_kb_chunks` | **구현** |
 | 온보딩 › 진행률 | 리마인드 기록 | — | `onboarding_hires.reminded_at` | **구현** |
-| 채용·수습평가·원온원·오프보딩 | 검토 의견, 판단, 기준 확정 등 | AI 초안 | (없음 — 화면 로컬 상태) | 미연결. 5절의 연결 방법 참고 |
+| 채용 | JD 자격 요건 수정, 이력서 파일 이름, HR 검토 메모, 리더 의견·승인/보류 | 분석 실행 시각 | `recruiting_jobs`, `recruiting_resumes`, `recruiting_candidates` | **구현** (9절) |
+| 수습평가 | 평가 기준 확정, 리더 최종 판단·의견 | 질문 재생성 시각 | `probation_targets` | **구현** (9절) |
+| 원온원 | 후속 조치 등록·상태 변경 | 동기화 시각 | `one_on_one_actions`, `hr_mission_insights` | **구현** (9절) |
+| 오프보딩 | 보고서 수정, 리더 전달 | 과제 상태 | `hr_mission_insights`, `offboarding_tasks` | **구현** (9절) |
 
 Overview의 지표 4개(HR 검토 대기, 리더 판단 대기, AI 처리, 주간 완료율)는 지금까지 고정된 숫자였다. 이를 실제 데이터로 만들려면 «AI가 만든 초안을 사람이 검토·판단하는 일 한 건»을 한 행으로 쌓는 곳이 필요하다. 그것이 **업무 항목(`hr_work_items`)** 이고, 지표는 저장하지 않고 이 테이블을 그때그때 세어 낸다.
 
@@ -216,7 +219,18 @@ curl -s -X POST http://localhost:19070/api/work-items/wi-3f9a1c2b/transition -H 
 
 **온보딩 → Overview (구현).** 도우미가 질문을 HR에 넘기면 업무 항목이 `hr_review`로 등록되고, HR이 답을 등록하면 `done`이 된다. 짝은 id로 맞춘다: 질문 `Q-xxxx` ↔ 업무 항목 `wi-q-Q-xxxx`. 업무 항목 쪽 저장이 실패해도 온보딩 동작은 계속한다.
 
-**나머지 미션 화면 (미연결).** 채용·수습평가·원온원·오프보딩 화면의 쓰기 동작은 아직 화면 로컬 상태라 Overview에 반영되지 않는다. 연결할 때는 다음 세 지점에서 업무 항목 API를 부르면 된다.
+**채용·수습평가·오프보딩 → Overview (구현).** 검토 단계가 바뀌면 서버가 짝인 업무 항목의 단계를 같이 바꾼다(`overviewService.syncLinked`). 짝은 `source_ref`로 찾고, 없으면 새로 등록한다. 업무 항목 쪽이 실패해도 미션 화면의 저장은 그대로 끝난다.
+
+| 미션 화면에서 일어나는 일 | `source_ref` | 업무 항목 단계 |
+|---|---|---|
+| 지원자 HR 검토 확정 | `recruiting_candidates:<id>` | `leader_decision` |
+| 지원자 리더 승인 / 보류 | 〃 | `done` |
+| 수습평가 리더 최종 판단 | `probation_targets:<id>` | `done` |
+| 오프보딩 보고서 리더 전달 | `hr_mission_insights:offboarding:report` | `leader_decision` |
+
+데모 데이터 128건 가운데 «김도현 · Senior Product Designer»(`wi-p01`)와 «정민우 · Data Analyst»(`wi-p19`)가 화면의 지원자 `C-1042`, 대상자 `P-201`과 짝이다. 짝이 없던 기록(예: 한지민 지원자)을 처리하면 업무 항목이 새로 생기므로 AI 처리 건수가 1 늘어난다. 원온원의 후속 조치는 검토·판단 단계가 없어 업무 항목으로 만들지 않는다.
+
+아직 없는 것: AI 분석·초안이 새로 만들어질 때 업무 항목을 등록하는 일(분석 모델이 연결되지 않았다). 연결할 때는 아래 API를 쓴다.
 
 | 화면에서 일어나는 일 | 부를 API |
 |---|---|
@@ -252,7 +266,7 @@ curl -s -X POST http://localhost:19070/api/work-items/wi-3f9a1c2b/transition -H 
 
 등록·수정·삭제는 아직 화면이 없고 API로만 할 수 있다.
 
-## 8. 구현 위치
+## 8. 구현 위치 (Overview · 온보딩)
 
 | 파일 | 내용 |
 |---|---|
@@ -264,3 +278,50 @@ curl -s -X POST http://localhost:19070/api/work-items/wi-3f9a1c2b/transition -H 
 | `src/features/overview/OverviewPage.jsx` · `WorkItemsPage.jsx` | Overview, 업무 목록 화면 |
 | `scripts/seed-overview.mjs` | 초기 데이터 넣기·초기화 |
 | `docs/supabase-onboarding.sql` | 테이블 SQL |
+
+## 9. 채용 · 수습평가 · 원온원 · 오프보딩
+
+구현은 `server/missionService.js`, 테이블은 `docs/supabase-onboarding.sql` 5절, 예시 데이터는 `server/data/missions/`(예전 MSW fixture를 옮긴 것)다. 오류 형식과 상태 코드는 2절과 같다.
+
+### 9-1. 저장 방식
+
+- 화면마다 `GET /api/<미션>` 하나가 화면 전체를 준다. 응답 모양은 예전 목업과 같고 `store`(`supabase` | `memory`)·`storeReason`이 더 붙는다.
+- 열 이름은 API 필드 이름을 snake_case로 바꾼 것이다(`hrNote` ↔ `hr_note`). 분석 결과·상태 표시처럼 묶음인 값은 `jsonb` 열 하나에 넣는다.
+- 원온원의 키워드·팀별 이슈·연동 상태, 오프보딩의 사유 분류·조직 분포·반복 패턴·보고서는 AI 분석 결과를 통째로 저장한 값이다(`hr_mission_insights`, id = `<미션>:<이름>`). 면담·인터뷰 행을 세어 만든 집계가 아니다.
+- 쓰기 API는 바뀐 기록을 그대로 돌려주고, 화면은 그 값으로 상태를 바꾼다. 화면에 들어올 때마다 서버에서 새로 읽는다.
+- 채용 지원자 테이블이 비어 있으면 처음 읽을 때 예시 데이터를 넣는다. 초기화는 `npm run seed:missions -- --reset` 또는 `POST /api/missions/reset { "confirm": "reset" }`.
+
+### 9-2. API
+
+| API | 본문 | 규칙 |
+|---|---|---|
+| `GET /api/recruiting` | — | `{ jobs, resumes: [파일 이름], candidates }` |
+| `PATCH /api/recruiting/jobs/<id>` | `{ requirements }` | 자격 요건 문구 저장(입력란에서 벗어날 때) |
+| `POST /api/recruiting/resumes` | `{ files: [파일 이름] }` | 1~20개. **파일 이름만 기록하고 파일 내용은 받지 않는다** |
+| `POST /api/recruiting/analyze` | — | 분석 실행 시각만 새로 기록한다(`simulated: true`) |
+| `PATCH /api/recruiting/candidates/<id>` | `{ hrNote?, leaderNote?, status? }` | 상태 전환은 아래 규칙만. 상태 문구·판단 시각은 서버가 정한다 |
+| `GET /api/probation` | — | `{ positions, pastRecords, targets }` |
+| `POST /api/probation/targets/<id>/criteria/regenerate` | — | 평가 결과가 있으면 409. 기준을 «확정 전»으로 되돌린다(`simulated`) |
+| `POST /api/probation/targets/<id>/criteria/confirm` | `{ items: [{ title, question }] }` | 1~10개, 빈 칸 없음. 이미 확정이면 409 |
+| `POST /api/probation/targets/<id>/decision` | `{ status: approved \| extended, note }` | 결과가 없거나 이미 판단했으면 409. 승인은 의견 필수 |
+| `GET /api/one-on-one` | — | `{ sync, keywords, teamIssues, records, actions, leaders }` |
+| `POST /api/one-on-one/sync` | — | 동기화 시각만 새로 기록한다(`simulated`) |
+| `POST /api/one-on-one/actions` | `{ title, owner, due, recordId? }` | 제목 4~80자, 담당자는 `leaders` 중 하나, 기한 `YYYY-MM-DD`. 201 |
+| `PATCH /api/one-on-one/actions/<id>` | `{ status: planned \| doing \| done }` | |
+| `GET /api/offboarding` | — | `{ reasons, orgs, pattern, interviews, report, tasks }` |
+| `PATCH /api/offboarding/report` | `{ hrText }` | HR 수정본 저장. AI 초안(`aiDraft`)은 그대로 둔다. 전달 뒤에는 409 |
+| `POST /api/offboarding/report/deliver` | `{ hrText? }` | 보고서를 `DELIVERED`로, «전달 대기» 과제를 «리더 확인 중»으로 |
+
+채용 지원자 상태 전환:
+
+```
+HR_REVIEW ─┐
+           ├─→ LEADER_APPROVAL ─→ APPROVED | ON_HOLD
+REVISION_REQUESTED ─┘
+```
+
+`LEADER_APPROVAL`로 넘기려면 HR 검토 메모가 있어야 한다(400). 규칙에 없는 전환은 409.
+
+### 9-3. 아직 흉내인 것
+
+화면의 «AI 적합성 분석 실행», «AI 평가 질문 재생성», «Notion 재동기화» 버튼은 분석 모델·Notion 연동이 없어 시각만 기록한다. 저장돼 있는 분석 결과는 예시 데이터다. 사람이 하는 검토·판단·등록만 실제로 저장된다. 역할(HR 담당자 / 현업 리더)에 따른 잠금은 화면에서만 하고 서버는 확인하지 않는다(로그인이 없다).

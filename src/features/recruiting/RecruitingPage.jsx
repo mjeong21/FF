@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileUp, Sparkles, XCircle } from 'lucide-react';
-import { simulateAi, useRecruiting } from '@/lib/api';
+import { sendJson, simulateAi, useRecruiting } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { RECORD_STATUS } from '@/lib/constants';
 import { useUiStore } from '@/stores/uiStore';
@@ -55,28 +55,41 @@ function Recruiting({ data }) {
   );
   const selected = candidates.find((c) => c.id === selectedId);
 
-  const updateCandidate = (id, patch) =>
-    setCandidates((list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  // 서버(DB)에 저장하고, 서버가 돌려준 기록으로 바꾼다
+  const updateCandidate = async (id, patch) => {
+    const saved = await sendJson('PATCH', `/api/recruiting/candidates/${encodeURIComponent(id)}`, patch);
+    setCandidates((list) => list.map((c) => (c.id === id ? saved : c)));
+  };
 
   const runAnalysis = async () => {
     setAnalyzing(true);
     await simulateAi(1500);
-    const now = new Date().toISOString();
-    setCandidates((list) =>
-      list.map((c) => ({ ...c, analysis: { ...c.analysis, generatedAt: now } })),
-    );
+    try {
+      const r = await sendJson('POST', '/api/recruiting/analyze');
+      setCandidates(r.candidates);
+      toast(`지원자 ${r.analyzed}명의 JD 적합성 분석을 완료했습니다.`);
+    } catch (e) {
+      toast(`분석을 저장하지 못했습니다: ${e.message}`);
+    }
     setAnalyzing(false);
-    toast(`지원자 ${candidates.length}명의 JD 적합성 분석을 완료했습니다.`);
   };
 
-  const onFiles = (e) => {
+  const onFiles = async (e) => {
     const names = Array.from(e.target.files ?? []).map((f) => f.name);
-    if (names.length) {
-      setResumes((r) => [...r, ...names]);
-      toast(`이력서 ${names.length}개를 등록했습니다. 연락처·주소는 자동 마스킹됩니다.`);
-    }
     e.target.value = '';
+    if (!names.length) return;
+    try {
+      const r = await sendJson('POST', '/api/recruiting/resumes', { files: names });
+      setResumes(r.resumes);
+      toast(`이력서 ${r.added}개를 등록했습니다. 연락처·주소는 자동 마스킹됩니다.`);
+    } catch (err) {
+      toast(`이력서를 등록하지 못했습니다: ${err.message}`);
+    }
   };
+  const saveRequirements = () =>
+    sendJson('PATCH', `/api/recruiting/jobs/${encodeURIComponent(jobId)}`, {
+      requirements: job.requirements,
+    }).catch((e) => toast(`자격 요건을 저장하지 못했습니다: ${e.message}`));
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,6 +123,7 @@ function Recruiting({ data }) {
               aria-label="JD 핵심 자격 요건"
               className="type-body-sm"
               value={job.requirements}
+              onBlur={saveRequirements}
               onChange={(e) =>
                 setJobs((list) =>
                   list.map((j) => (j.id === jobId ? { ...j, requirements: e.target.value } : j)),
@@ -249,27 +263,27 @@ function CandidateDetail({ candidate: c, jobFile, jobTitle, onUpdate }) {
   const leaderEditable = role === 'leader' && c.status === 'LEADER_APPROVAL';
   const decided = c.status === 'APPROVED' || c.status === 'ON_HOLD';
 
-  const saveHr = () => {
-    onUpdate({ hrNote });
-    toast('HR 검토 메모를 저장했습니다.');
+  const [saving, setSaving] = useState(false);
+  // 상태 문구 · 판단 시각은 서버가 정한다
+  const run = async (patch, done) => {
+    setSaving(true);
+    try {
+      await onUpdate(patch);
+      toast(done);
+    } catch (e) {
+      toast(`저장하지 못했습니다: ${e.message}`);
+    }
+    setSaving(false);
   };
-  const confirmHr = () => {
-    onUpdate({ hrNote, status: 'LEADER_APPROVAL', statusLabel: undefined });
-    toast(`${c.name} 검토를 확정하고 ${c.leaderName}에게 전달했습니다.`);
-  };
-  const approve = () => {
-    onUpdate({
-      leaderNote,
-      status: 'APPROVED',
-      statusLabel: '면접 승인 완료',
-      decidedAt: new Date().toISOString(),
-    });
-    toast(`${c.name} 1차 면접 진행을 승인했습니다.`);
-  };
-  const hold = () => {
-    onUpdate({ leaderNote, status: 'ON_HOLD', statusLabel: undefined, decidedAt: new Date().toISOString() });
-    toast(`${c.name} 채용 판단을 보류했습니다.`);
-  };
+  const saveHr = () => run({ hrNote }, 'HR 검토 메모를 저장했습니다.');
+  const confirmHr = () =>
+    run(
+      { hrNote, status: 'LEADER_APPROVAL' },
+      `${c.name} 검토를 확정하고 ${c.leaderName}에게 전달했습니다.`,
+    );
+  const approve = () =>
+    run({ leaderNote, status: 'APPROVED' }, `${c.name} 1차 면접 진행을 승인했습니다.`);
+  const hold = () => run({ leaderNote, status: 'ON_HOLD' }, `${c.name} 채용 판단을 보류했습니다.`);
 
   return (
     <>
@@ -338,10 +352,10 @@ function CandidateDetail({ candidate: c, jobFile, jobTitle, onUpdate }) {
           footer={
             hrEditable && (
               <>
-                <Button variant="secondary" size="sm" onClick={saveHr}>
+                <Button variant="secondary" size="sm" onClick={saveHr} disabled={saving}>
                   수정 저장
                 </Button>
-                <Button size="sm" onClick={confirmHr} disabled={!hrNote.trim()}>
+                <Button size="sm" onClick={confirmHr} disabled={saving || !hrNote.trim()}>
                   검토 확정 및 리더 전달
                 </Button>
               </>
@@ -372,10 +386,10 @@ function CandidateDetail({ candidate: c, jobFile, jobTitle, onUpdate }) {
           footer={
             leaderEditable && (
               <>
-                <Button variant="secondary" size="sm" onClick={hold}>
+                <Button variant="secondary" size="sm" onClick={hold} disabled={saving}>
                   보류
                 </Button>
-                <Button size="sm" onClick={approve}>
+                <Button size="sm" onClick={approve} disabled={saving}>
                   1차 면접 진행 승인
                 </Button>
               </>

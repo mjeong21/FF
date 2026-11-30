@@ -284,6 +284,12 @@ const WEEK_SLOTS = new Set(
   Array.from({ length: ON_TIME_THIS_WEEK }, (_, i) => Math.floor((i * 107) / ON_TIME_THIS_WEEK)),
 );
 
+// 미션 화면의 기록과 짝인 항목 — 그 화면에서 검토 · 판단하면 이 항목의 단계가 함께 바뀐다 (overviewService.syncLinked)
+export const SEED_SOURCE_REF = {
+  '김도현 · Senior Product Designer': 'recruiting_candidates:C-1042',
+  '정민우 · Data Analyst (수습 3개월)': 'probation_targets:P-201',
+};
+
 export function buildOverviewSeed(now = new Date()) {
   const items = PENDING.map(
     ([mission, stage, subject, detail, aiStatus, decision, action, due, path], i) => ({
@@ -299,7 +305,7 @@ export function buildOverviewSeed(now = new Date()) {
       due_date: localDate(day(now, due)),
       ai_generated_at: at(now, Math.min(due, 0) - 1 - (i % 3), 9 + (i % 8)),
       completed_at: null,
-      source_ref: null,
+      source_ref: SEED_SOURCE_REF[subject] ?? null,
     }),
   );
 

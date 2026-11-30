@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertOctagon, Send } from 'lucide-react';
-import { useOffboarding } from '@/lib/api';
+import { sendJson, useOffboarding } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { useUiStore } from '@/stores/uiStore';
 import { toast } from '@/stores/toastStore';
@@ -24,9 +24,9 @@ function Offboarding({ data }) {
   const [selectedId, setSelectedId] = useState(data.interviews[0].id);
   const [report, setReport] = useState({
     status: data.report.status,
-    hrText: data.report.aiDraft,
-    savedText: data.report.aiDraft,
-    deliveredAt: null,
+    hrText: data.report.hrText ?? data.report.aiDraft,
+    savedText: data.report.hrText ?? data.report.aiDraft,
+    deliveredAt: data.report.deliveredAt ?? null,
   });
   const [tasks, setTasks] = useState(data.tasks);
   const selected = data.interviews.find((i) => i.id === selectedId);
@@ -34,23 +34,32 @@ function Offboarding({ data }) {
   const hrEditable = role === 'hr' && !delivered;
   const dirty = report.hrText !== report.savedText;
 
-  const save = () => {
-    setReport((r) => ({ ...r, savedText: r.hrText }));
-    toast('보고서 수정 내용을 저장했습니다.');
+  // 서버(DB)에 저장하고, 서버가 돌려준 보고서 · 과제로 바꾼다
+  const applyReport = (saved) =>
+    setReport({
+      status: saved.status,
+      hrText: saved.hrText,
+      savedText: saved.hrText,
+      deliveredAt: saved.deliveredAt ?? null,
+    });
+  const save = async () => {
+    try {
+      const r = await sendJson('PATCH', '/api/offboarding/report', { hrText: report.hrText });
+      applyReport(r.report);
+      toast('보고서 수정 내용을 저장했습니다.');
+    } catch (e) {
+      toast(`저장하지 못했습니다: ${e.message}`);
+    }
   };
-  const deliver = () => {
-    setReport((r) => ({
-      ...r,
-      savedText: r.hrText,
-      status: 'DELIVERED',
-      deliveredAt: new Date().toISOString(),
-    }));
-    setTasks((list) =>
-      list.map((t) =>
-        t.status.label === '전달 대기' ? { ...t, status: { label: '리더 확인 중', tone: 'warning' } } : t,
-      ),
-    );
-    toast('조직 개선 보고서와 개선 과제를 리더에게 전달했습니다.');
+  const deliver = async () => {
+    try {
+      const r = await sendJson('POST', '/api/offboarding/report/deliver', { hrText: report.hrText });
+      applyReport(r.report);
+      setTasks(r.tasks);
+      toast('조직 개선 보고서와 개선 과제를 리더에게 전달했습니다.');
+    } catch (e) {
+      toast(`전달하지 못했습니다: ${e.message}`);
+    }
   };
 
   return (

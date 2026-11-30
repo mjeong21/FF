@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardList, Sparkles } from 'lucide-react';
-import { simulateAi, useProbation } from '@/lib/api';
+import { sendJson, simulateAi, useProbation } from '@/lib/api';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useUiStore } from '@/stores/uiStore';
@@ -29,8 +29,8 @@ function Probation({ data }) {
   const selected = targets.find((t) => t.id === selectedId);
   const pastRecord = data.pastRecords.find((r) => r.position === selected?.position);
 
-  const update = (id, patch) =>
-    setTargets((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  // 서버(DB)가 돌려준 기록으로 바꾼다
+  const update = (id, saved) => setTargets((list) => list.map((t) => (t.id === id ? saved : t)));
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
@@ -120,37 +120,31 @@ function TargetDetail({ target: t, onUpdate }) {
   const responsesDone = t.responses.done === t.responses.total;
   const decided = t.decision.status !== 'pending';
   const leaderEditable = role === 'leader' && !!t.results && !decided;
+  const api = `/api/probation/targets/${encodeURIComponent(t.id)}`;
 
   const regenerate = async () => {
     setRegenerating(true);
     await simulateAi(1400);
-    onUpdate({
-      criteria: { ...t.criteria, generatedAt: new Date().toISOString(), confirmed: false },
-      status: { label: '기준 확정 대기', tone: 'warning' },
-    });
+    try {
+      onUpdate(await sendJson('POST', `${api}/criteria/regenerate`));
+      toast('새 평가 질문 초안을 생성했습니다. 평가 기준을 검토 후 확정해 주세요.');
+    } catch (e) {
+      toast(`저장하지 못했습니다: ${e.message}`);
+    }
     setRegenerating(false);
-    toast('새 평가 질문 초안을 생성했습니다. 평가 기준을 검토 후 확정해 주세요.');
   };
 
-  const decide = (status) => {
-    const decision = {
-      status,
-      note: leaderNote,
-      decidedBy: t.leaderName,
-      decidedAt: new Date().toISOString(),
-    };
-    onUpdate({
-      decision,
-      status:
+  const decide = async (status) => {
+    try {
+      onUpdate(await sendJson('POST', `${api}/decision`, { status, note: leaderNote }));
+      toast(
         status === 'approved'
-          ? { label: '전환 확정', tone: 'success' }
-          : { label: '수습 연장', tone: 'warning' },
-    });
-    toast(
-      status === 'approved'
-        ? `${t.name}님의 정규직 전환을 최종 승인했습니다.`
-        : `${t.name}님의 수습 기간 연장을 결정했습니다.`,
-    );
+          ? `${t.name}님의 정규직 전환을 최종 승인했습니다.`
+          : `${t.name}님의 수습 기간 연장을 결정했습니다.`,
+      );
+    } catch (e) {
+      toast(`저장하지 못했습니다: ${e.message}`);
+    }
   };
 
   return (
@@ -341,13 +335,14 @@ function TargetDetail({ target: t, onUpdate }) {
         onOpenChange={setCriteriaOpen}
         target={t}
         readOnly={t.criteria.confirmed}
-        onConfirm={(items) => {
-          onUpdate({
-            criteria: { ...t.criteria, items, confirmed: true },
-            status: t.results ? t.status : { label: '평가 진행 중', tone: 'info' },
-          });
-          setCriteriaOpen(false);
-          toast('평가 기준을 확정하고 평가자에게 요청을 발송했습니다.');
+        onConfirm={async (items) => {
+          try {
+            onUpdate(await sendJson('POST', `${api}/criteria/confirm`, { items }));
+            setCriteriaOpen(false);
+            toast('평가 기준을 확정하고 평가자에게 요청을 발송했습니다.');
+          } catch (e) {
+            toast(`저장하지 못했습니다: ${e.message}`);
+          }
         }}
       />
     </>

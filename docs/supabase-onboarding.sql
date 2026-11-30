@@ -155,3 +155,132 @@ create index if not exists hr_work_items_ai_generated_idx on public.hr_work_item
 
 alter table public.hr_work_items enable row level security;
 grant select, insert, update, delete on public.hr_work_items to service_role;
+
+-- ── 5. 채용 · 수습평가 · 원온원 · 오프보딩 화면 ───────────────────────────────
+-- 화면이 보여 주고 바꾸는 기록. 채용 지원자 테이블이 비어 있으면 서버가 처음 읽을 때 예시 데이터(server/data/missions/)를 넣는다.
+-- 다시 만들려면: npm run seed:missions -- --reset
+-- 열 이름은 API 필드 이름을 snake_case 로 바꾼 것이다 (server/missionService.js). 묶음 값(분석 결과 · 상태 표시)은 jsonb.
+create table if not exists public.recruiting_jobs (
+  id            text primary key,
+  title         text not null,
+  file          text,                             -- JD 파일 이름
+  requirements  text not null default '',         -- 핵심 자격 요건 (화면에서 고친다)
+  sort_order    integer not null default 0
+);
+
+create table if not exists public.recruiting_resumes (
+  id          text primary key,
+  file_name   text not null,                      -- 파일 이름만 기록한다 (파일 내용은 올리지 않는다)
+  created_at  timestamptz not null default now(),
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.recruiting_candidates (
+  id            text primary key,
+  job_id        text references public.recruiting_jobs (id) on delete set null,
+  name          text not null,
+  summary       text,
+  score         integer,                          -- AI 가 낸 JD 적합도 (참고 값)
+  status        text not null default 'HR_REVIEW'
+                check (status in ('HR_REVIEW', 'REVISION_REQUESTED', 'LEADER_APPROVAL', 'APPROVED', 'ON_HOLD')),
+  status_label  text,                             -- 기본 상태 문구 대신 보여 줄 문구
+  analysis      jsonb,                            -- { generatedAt, requirements: [{ title, evidence, result }], questions: [] }
+  hr_note       text not null default '',
+  leader_note   text not null default '',
+  leader_name   text,
+  decided_at    timestamptz,                      -- 리더가 승인 · 보류한 때
+  sort_order    integer not null default 0
+);
+create index if not exists recruiting_candidates_status_idx on public.recruiting_candidates (status);
+
+create table if not exists public.probation_past_records (
+  id          text primary key,
+  position    text not null,
+  title       text not null,
+  summary     text,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.probation_targets (
+  id           text primary key,
+  name         text not null,
+  position     text not null,
+  team         text,
+  joined_at    date,
+  dday         text,                              -- 'D-6 종료' 같은 표시 문구
+  status       jsonb,                             -- { label, tone }
+  evaluators   text,
+  leader_name  text,
+  responses    jsonb,                             -- { done, total }
+  criteria     jsonb,                             -- { generatedAt, confirmed, items: [{ title, question }] }
+  results      jsonb,                             -- { average, generatedAt, summary, rows: [] } — 응답 수집 전이면 null
+  decision     jsonb,                             -- { status: pending | approved | extended, note, decidedBy, decidedAt }
+  sort_order   integer not null default 0
+);
+
+create table if not exists public.one_on_one_records (
+  id            text primary key,
+  title         text not null,
+  date          date,
+  tags          jsonb,
+  status        jsonb,                            -- { label, tone }
+  summary       text,
+  ai_questions  jsonb,
+  generated_at  timestamptz,
+  sort_order    integer not null default 0
+);
+
+create table if not exists public.one_on_one_actions (
+  id          text primary key,
+  title       text not null,
+  owner       text not null,
+  due         date not null,
+  status      text not null default 'planned' check (status in ('planned', 'doing', 'done')),
+  record_id   text,                               -- 등록할 때 보고 있던 면담 기록
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.offboarding_interviews (
+  id          text primary key,
+  org         text,
+  tenure      text,
+  date        date,
+  category    text,                               -- AI 가 분류한 사유
+  summary     text,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.offboarding_tasks (
+  id          text primary key,
+  title       text not null,
+  target      text,
+  due         date,
+  done_at     date,
+  status      jsonb,                              -- { label, tone }
+  sort_order  integer not null default 0
+);
+
+-- 화면에 한 덩어리로 나오는 값: AI 분석 결과 묶음, 연동 상태, 보고서 (id = '<미션>:<이름>')
+create table if not exists public.hr_mission_insights (
+  id          text primary key,
+  mission     text not null,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+
+alter table public.recruiting_jobs enable row level security;
+alter table public.recruiting_resumes enable row level security;
+alter table public.recruiting_candidates enable row level security;
+alter table public.probation_past_records enable row level security;
+alter table public.probation_targets enable row level security;
+alter table public.one_on_one_records enable row level security;
+alter table public.one_on_one_actions enable row level security;
+alter table public.offboarding_interviews enable row level security;
+alter table public.offboarding_tasks enable row level security;
+alter table public.hr_mission_insights enable row level security;
+grant select, insert, update, delete on
+  public.recruiting_jobs, public.recruiting_resumes, public.recruiting_candidates,
+  public.probation_past_records, public.probation_targets,
+  public.one_on_one_records, public.one_on_one_actions,
+  public.offboarding_interviews, public.offboarding_tasks, public.hr_mission_insights
+  to service_role;

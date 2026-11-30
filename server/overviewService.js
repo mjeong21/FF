@@ -501,6 +501,34 @@ export function createOverviewService(env = process.env, deps = {}) {
     return toItem(next);
   }
 
+  /**
+   * 미션 화면의 기록(sourceRef)과 짝인 항목의 단계를 맞춘다. 짝이 없으면 새로 등록한다.
+   * (채용 지원자 · 수습평가 대상자 · 오프보딩 보고서의 검토 단계가 바뀔 때 server/api.js 가 부른다)
+   */
+  async function syncLinked({ sourceRef, stage, decisionLabel, ...input }) {
+    if (!STAGES[stage]) throw new ApiError(400, 'invalid_input', '입력값을 확인하세요');
+    const row = (await rows()).find((r) => r.source_ref === sourceRef);
+    if (!row) {
+      const made = await createItem({
+        ...input,
+        sourceRef,
+        decisionLabel,
+        stage: stage === 'done' ? 'hr_review' : stage,
+        dueDate: localDate(),
+      });
+      return stage === 'done' ? completeLinked(made.id, decisionLabel) : made;
+    }
+    if (row.stage === stage) return toItem(row);
+    const next = {
+      ...row,
+      stage,
+      decision_label: decisionLabel ?? STAGES[stage].label,
+      completed_at: stage === 'done' ? new Date().toISOString() : null,
+    };
+    await db.put(WORK_TABLE, [next]);
+    return toItem(next);
+  }
+
   /** 데모 초기화: 업무 항목을 모두 지우고 오늘 기준 예시 데이터를 다시 넣는다 */
   async function reset() {
     const { store } = await db.reset();
@@ -517,6 +545,7 @@ export function createOverviewService(env = process.env, deps = {}) {
     deleteItem,
     upsertLinked,
     completeLinked,
+    syncLinked,
     reset,
   };
 }

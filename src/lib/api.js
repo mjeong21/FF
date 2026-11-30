@@ -10,6 +10,17 @@ export async function fetchJson(url, init) {
   return res.json();
 }
 
+/** 쓰기 요청 — 서버가 돌려준 최신 기록을 그대로 반환한다 */
+export const sendJson = (method, url, body) =>
+  fetchJson(url, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  });
+
+// 미션 화면은 받은 데이터를 화면 상태의 초깃값으로 쓰므로, 들어올 때마다 서버에서 새로 읽는다 (캐시된 옛 값으로 시작하지 않게)
+const fresh = { staleTime: 0, gcTime: 0, refetchOnMount: 'always' };
+
 /** 미션별 화면 데이터 조회 */
 /** Overview 는 목업이 아니라 서버 미들웨어(server/api.js → Supabase hr_work_items)에서 읽는다 */
 export const useOverview = () =>
@@ -28,7 +39,7 @@ export const useWorkItems = (view) =>
     refetchOnMount: 'always',
   });
 export const useRecruiting = () =>
-  useQuery({ queryKey: ['recruiting'], queryFn: () => fetchJson('/api/recruiting') });
+  useQuery({ queryKey: ['recruiting'], queryFn: () => fetchJson('/api/recruiting'), ...fresh });
 /** 온보딩은 목업이 아니라 서버 미들웨어(server/api.js → Supabase)에서 읽는다. 화면에 들어올 때마다 새로 읽는다 */
 export const useOnboarding = () =>
   useQuery({
@@ -46,11 +57,11 @@ export const useOnboardingSuggestions = () =>
     staleTime: 5 * 60_000,
   });
 export const useProbation = () =>
-  useQuery({ queryKey: ['probation'], queryFn: () => fetchJson('/api/probation') });
+  useQuery({ queryKey: ['probation'], queryFn: () => fetchJson('/api/probation'), ...fresh });
 export const useOneOnOne = () =>
-  useQuery({ queryKey: ['one-on-one'], queryFn: () => fetchJson('/api/one-on-one') });
+  useQuery({ queryKey: ['one-on-one'], queryFn: () => fetchJson('/api/one-on-one'), ...fresh });
 export const useOffboarding = () =>
-  useQuery({ queryKey: ['offboarding'], queryFn: () => fetchJson('/api/offboarding') });
+  useQuery({ queryKey: ['offboarding'], queryFn: () => fetchJson('/api/offboarding'), ...fresh });
 
 /** 목업 AI 실행 지연 */
 export const simulateAi = (ms = 1200) => new Promise((r) => setTimeout(r, ms));

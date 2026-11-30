@@ -10,6 +10,18 @@
 //   PATCH  /api/work-items/<id>                  내용 수정
 //   POST   /api/work-items/<id>/transition { to, decisionLabel? }   단계 전환
 //   DELETE /api/work-items/<id>
+// 채용 · 수습평가 · 원온원 · 오프보딩 (server/missionService.js)
+//   GET   /api/recruiting                         PATCH /api/recruiting/jobs/<id> { requirements }
+//   POST  /api/recruiting/resumes { files }       POST  /api/recruiting/analyze
+//   PATCH /api/recruiting/candidates/<id> { hrNote?, leaderNote?, status? }
+//   GET   /api/probation                          POST  /api/probation/targets/<id>/criteria/regenerate
+//   POST  /api/probation/targets/<id>/criteria/confirm { items }
+//   POST  /api/probation/targets/<id>/decision { status, note }
+//   GET   /api/one-on-one                         POST  /api/one-on-one/sync
+//   POST  /api/one-on-one/actions { title, owner, due, recordId? }   PATCH /api/one-on-one/actions/<id> { status }
+//   GET   /api/offboarding                        PATCH /api/offboarding/report { hrText }
+//   POST  /api/offboarding/report/deliver { hrText? }
+//   POST  /api/missions/reset { confirm: 'reset' }   데모 초기화 (네 화면)
 // 온보딩
 //   GET  /api/onboarding/suggestions             제시질문
 //   GET  /api/onboarding                         화면 전체 상태
@@ -19,6 +31,7 @@
 //   POST /api/onboarding/remind
 import { readFileSync } from 'node:fs';
 import { createOnboardingService } from './onboardingService.js';
+import { createMissionService } from './missionService.js';
 import { ApiError, createOverviewService } from './overviewService.js';
 import { selectAll, supabaseConfig } from './supabase.js';
 
@@ -26,6 +39,16 @@ const SEED = JSON.parse(
   readFileSync(new URL('./data/onboardingSuggestions.json', import.meta.url), 'utf8'),
 );
 const TTL = 60_000;
+const API_PREFIXES = [
+  '/api/overview',
+  '/api/work-items',
+  '/api/onboarding',
+  '/api/recruiting',
+  '/api/probation',
+  '/api/one-on-one',
+  '/api/offboarding',
+  '/api/missions',
+];
 
 const pick = (rows) =>
   [...rows]
@@ -96,6 +119,9 @@ export function hrApi(env = process.env) {
     onAnswered: (q) => overview.completeLinked(linkId(q), 'HR 답변 등록 완료'),
   });
   const overview = createOverviewService(env, { onboardingSummary: () => onboarding.summary() });
+
+  // 미션 화면에서 검토 단계가 바뀌면 Overview 의 업무 항목도 같은 단계로 맞춘다
+  const missions = createMissionService(env, { onStage: (e) => overview.syncLinked(e) });
 
   const send = (res, status, data) => {
     res.statusCode = status;
@@ -229,19 +255,68 @@ export function hrApi(env = process.env) {
     return false;
   }
 
+  /** @returns true 면 처리함 */
+  async function missionRoutes(req, res, path) {
+    const m = req.method;
+    const body = () => readJson(req);
+    const ok = async (data) => (send(res, 200, await data), true);
+    const id = (re) => {
+      const hit = path.match(re);
+      return hit ? decodeURIComponent(hit[1]) : null;
+    };
+    let x;
+    if (m === 'GET') {
+      if (path === '/api/recruiting') return ok(missions.getRecruiting());
+      if (path === '/api/probation') return ok(missions.getProbation());
+      if (path === '/api/one-on-one') return ok(missions.getOneOnOne());
+      if (path === '/api/offboarding') return ok(missions.getOffboarding());
+      return false;
+    }
+    if (m === 'PATCH') {
+      if ((x = id(/^\/api\/recruiting\/jobs\/([^/]+)$/)))
+        return ok(missions.updateJob(x, await body()));
+      if ((x = id(/^\/api\/recruiting\/candidates\/([^/]+)$/)))
+        return ok(missions.updateCandidate(x, await body()));
+      if ((x = id(/^\/api\/one-on-one\/actions\/([^/]+)$/)))
+        return ok(missions.updateAction(x, await body()));
+      if (path === '/api/offboarding/report') return ok(missions.saveReport(await body()));
+      return false;
+    }
+    if (m !== 'POST') return false;
+    if (path === '/api/recruiting/resumes') return ok(missions.addResumes(await body()));
+    if (path === '/api/recruiting/analyze') return ok(missions.analyzeCandidates());
+    if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/criteria\/regenerate$/)))
+      return ok(missions.regenerateCriteria(x));
+    if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/criteria\/confirm$/)))
+      return ok(missions.confirmCriteria(x, await body()));
+    if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/decision$/)))
+      return ok(missions.decideProbation(x, await body()));
+    if (path === '/api/one-on-one/sync') return ok(missions.resync());
+    if (path === '/api/one-on-one/actions')
+      return (send(res, 201, await missions.createAction(await body())), true);
+    if (path === '/api/offboarding/report/deliver') return ok(missions.deliverReport(await body()));
+    if (path === '/api/missions/reset') {
+      const { confirm } = await body();
+      if (confirm !== 'reset')
+        throw new ApiError(
+          400,
+          'confirm_required',
+          '본문에 { "confirm": "reset" } 을 넣어야 합니다 (네 화면의 기록을 모두 지웁니다)',
+        );
+      return ok(missions.reset());
+    }
+    return false;
+  }
+
   const middleware = async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname.replace(/\/$/, '') || '/';
-    if (
-      !path.startsWith('/api/overview') &&
-      !path.startsWith('/api/work-items') &&
-      !path.startsWith('/api/onboarding')
-    )
-      return next();
+    if (!API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return next();
     try {
       const handled =
         (await overviewRoutes(req, res, path, url.searchParams)) ||
-        (await onboardingRoutes(req, res, path));
+        (await onboardingRoutes(req, res, path)) ||
+        (await missionRoutes(req, res, path));
       if (!handled)
         send(res, 404, {
           error: { code: 'not_found', message: `없는 API 입니다: ${req.method} ${path}` },

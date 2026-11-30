@@ -1,6 +1,6 @@
 # HR AI Workspace — 실행 방법
 
-HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입니다. 채용·수습평가·원온원·오프보딩 화면은 목업 데이터로 동작하고, **Overview와 온보딩 화면은 실제 서버 코드와 DB(Supabase)** 를 씁니다. 온보딩 도우미는 로컬 AI 서비스도 씁니다.
+HR 담당자와 현업 리더를 위한 HR 운영 워크스페이스(React)입니다. **모든 화면이 실제 서버 코드와 DB(Supabase)** 를 씁니다. 다만 채용·수습평가·원온원·오프보딩의 AI 분석 결과는 예시 데이터이고, 사람이 하는 검토·판단·등록만 실제로 저장됩니다. 온보딩 도우미는 로컬 AI 서비스도 씁니다.
 
 화면·컴포넌트 규칙은 [SPEC.md](SPEC.md), 코드 구조는 [CLAUDE.md](CLAUDE.md), 데이터 입력 API는 [docs/api-design.md](docs/api-design.md)에 있습니다.
 
@@ -101,6 +101,11 @@ pbcopy < docs/supabase-onboarding.sql   # 파일에서 바로 클립보드로 �
 | `onboarding_questions` | 도우미가 답하지 못해 HR에 넘긴 질문과 HR의 답 |
 | `onboarding_chat_log` | 도우미에 들어온 질문 기록 (자주 묻는 질문 순위의 원천) |
 | `hr_work_items` | Overview의 업무 항목. 지표 4개와 대기 목록이 이 테이블에서 계산됩니다 |
+| `recruiting_jobs` · `recruiting_resumes` · `recruiting_candidates` | 채용: 공고(JD), 이력서 파일 이름, 지원자와 AI 분석·HR 메모·리더 판단 |
+| `probation_targets` · `probation_past_records` | 수습평가: 대상자(평가 기준·결과·리더 판단), 과거 평가 기록 |
+| `one_on_one_records` · `one_on_one_actions` | 원온원: 면담 기록, 후속 조치 |
+| `offboarding_interviews` · `offboarding_tasks` | 오프보딩: 퇴사 인터뷰 기록, 리더 전달 과제 |
+| `hr_mission_insights` | 원온원·오프보딩 화면에 한 덩어리로 나오는 값(AI 분석 묶음, 연동 상태, 조직 개선 보고서) |
 
 `vector` 확장과 벡터 검색 함수 `match_onboarding_kb`도 함께 만들어집니다.
 
@@ -265,6 +270,135 @@ create index if not exists hr_work_items_ai_generated_idx on public.hr_work_item
 
 alter table public.hr_work_items enable row level security;
 grant select, insert, update, delete on public.hr_work_items to service_role;
+
+-- ── 5. 채용 · 수습평가 · 원온원 · 오프보딩 화면 ───────────────────────────────
+-- 화면이 보여 주고 바꾸는 기록. 채용 지원자 테이블이 비어 있으면 서버가 처음 읽을 때 예시 데이터(server/data/missions/)를 넣는다.
+-- 다시 만들려면: npm run seed:missions -- --reset
+-- 열 이름은 API 필드 이름을 snake_case 로 바꾼 것이다 (server/missionService.js). 묶음 값(분석 결과 · 상태 표시)은 jsonb.
+create table if not exists public.recruiting_jobs (
+  id            text primary key,
+  title         text not null,
+  file          text,                             -- JD 파일 이름
+  requirements  text not null default '',         -- 핵심 자격 요건 (화면에서 고친다)
+  sort_order    integer not null default 0
+);
+
+create table if not exists public.recruiting_resumes (
+  id          text primary key,
+  file_name   text not null,                      -- 파일 이름만 기록한다 (파일 내용은 올리지 않는다)
+  created_at  timestamptz not null default now(),
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.recruiting_candidates (
+  id            text primary key,
+  job_id        text references public.recruiting_jobs (id) on delete set null,
+  name          text not null,
+  summary       text,
+  score         integer,                          -- AI 가 낸 JD 적합도 (참고 값)
+  status        text not null default 'HR_REVIEW'
+                check (status in ('HR_REVIEW', 'REVISION_REQUESTED', 'LEADER_APPROVAL', 'APPROVED', 'ON_HOLD')),
+  status_label  text,                             -- 기본 상태 문구 대신 보여 줄 문구
+  analysis      jsonb,                            -- { generatedAt, requirements: [{ title, evidence, result }], questions: [] }
+  hr_note       text not null default '',
+  leader_note   text not null default '',
+  leader_name   text,
+  decided_at    timestamptz,                      -- 리더가 승인 · 보류한 때
+  sort_order    integer not null default 0
+);
+create index if not exists recruiting_candidates_status_idx on public.recruiting_candidates (status);
+
+create table if not exists public.probation_past_records (
+  id          text primary key,
+  position    text not null,
+  title       text not null,
+  summary     text,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.probation_targets (
+  id           text primary key,
+  name         text not null,
+  position     text not null,
+  team         text,
+  joined_at    date,
+  dday         text,                              -- 'D-6 종료' 같은 표시 문구
+  status       jsonb,                             -- { label, tone }
+  evaluators   text,
+  leader_name  text,
+  responses    jsonb,                             -- { done, total }
+  criteria     jsonb,                             -- { generatedAt, confirmed, items: [{ title, question }] }
+  results      jsonb,                             -- { average, generatedAt, summary, rows: [] } — 응답 수집 전이면 null
+  decision     jsonb,                             -- { status: pending | approved | extended, note, decidedBy, decidedAt }
+  sort_order   integer not null default 0
+);
+
+create table if not exists public.one_on_one_records (
+  id            text primary key,
+  title         text not null,
+  date          date,
+  tags          jsonb,
+  status        jsonb,                            -- { label, tone }
+  summary       text,
+  ai_questions  jsonb,
+  generated_at  timestamptz,
+  sort_order    integer not null default 0
+);
+
+create table if not exists public.one_on_one_actions (
+  id          text primary key,
+  title       text not null,
+  owner       text not null,
+  due         date not null,
+  status      text not null default 'planned' check (status in ('planned', 'doing', 'done')),
+  record_id   text,                               -- 등록할 때 보고 있던 면담 기록
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.offboarding_interviews (
+  id          text primary key,
+  org         text,
+  tenure      text,
+  date        date,
+  category    text,                               -- AI 가 분류한 사유
+  summary     text,
+  sort_order  integer not null default 0
+);
+
+create table if not exists public.offboarding_tasks (
+  id          text primary key,
+  title       text not null,
+  target      text,
+  due         date,
+  done_at     date,
+  status      jsonb,                              -- { label, tone }
+  sort_order  integer not null default 0
+);
+
+-- 화면에 한 덩어리로 나오는 값: AI 분석 결과 묶음, 연동 상태, 보고서 (id = '<미션>:<이름>')
+create table if not exists public.hr_mission_insights (
+  id          text primary key,
+  mission     text not null,
+  data        jsonb not null,
+  updated_at  timestamptz not null default now()
+);
+
+alter table public.recruiting_jobs enable row level security;
+alter table public.recruiting_resumes enable row level security;
+alter table public.recruiting_candidates enable row level security;
+alter table public.probation_past_records enable row level security;
+alter table public.probation_targets enable row level security;
+alter table public.one_on_one_records enable row level security;
+alter table public.one_on_one_actions enable row level security;
+alter table public.offboarding_interviews enable row level security;
+alter table public.offboarding_tasks enable row level security;
+alter table public.hr_mission_insights enable row level security;
+grant select, insert, update, delete on
+  public.recruiting_jobs, public.recruiting_resumes, public.recruiting_candidates,
+  public.probation_past_records, public.probation_targets,
+  public.one_on_one_records, public.one_on_one_actions,
+  public.offboarding_interviews, public.offboarding_tasks, public.hr_mission_insights
+  to service_role;
 ```
 
 </details>
@@ -275,7 +409,7 @@ grant select, insert, update, delete on public.hr_work_items to service_role;
 npm run seed:suggestions
 ```
 
-입사자·체크리스트 예시 데이터와 Overview 데모 데이터(업무 항목 128건)는 웹 앱이 처음 뜰 때 테이블이 비어 있으면 자동으로 들어갑니다.
+입사자·체크리스트 예시 데이터, Overview 데모 데이터(업무 항목 128건), 채용·수습평가·원온원·오프보딩 화면의 예시 데이터는 웹 앱이 처음 뜰 때 테이블이 비어 있으면 자동으로 들어갑니다. 미션 화면 네 개를 처음 상태로 되돌리려면 `npm run seed:missions -- --reset`을 실행합니다.
 
 Overview 지표는 날짜를 따라 움직입니다(기한, 최근 7일, 최근 30일). 시연 당일에 아래 명령으로 14건 · 7건 · 128건 · 92%로 다시 맞춥니다. 업무 항목을 모두 지우고 다시 넣습니다.
 
@@ -381,6 +515,7 @@ npm run eval:onboarding -- --llm   # LiteLLM → Claude까지 포함 (2~3분)
 | `npm run claude-local` | Claude 로컬 브리지 실행 |
 | `npm run litellm` | LiteLLM 게이트웨이 실행 |
 | `npm run seed:overview` | Overview 데모 데이터 넣기 (`-- --reset` 모두 지우고 다시, `-- --dry` 미리 보기) |
+| `npm run seed:missions` | 채용·수습평가·원온원·오프보딩 예시 데이터 넣기 (`-- --reset` 네 화면 기록을 지우고 다시, `-- --dry` 미리 보기) |
 | `npm run seed:suggestions` | 제시질문을 Supabase에 올림 (`-- --dry`로 미리 보기) |
 | `npm run index:onboarding` | 규정을 색인해 Supabase에 올림 (`-- --dry` 미리 보기, `-- --full` 전부 다시) |
 | `npm run eval:onboarding` | 도우미 평가 질문 세트 (`-- --llm`이면 Claude 포함) |
