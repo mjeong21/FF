@@ -1,228 +1,174 @@
 import { useState } from 'react';
-import { AlertOctagon, Send } from 'lucide-react';
-import { useOffboarding } from '@/lib/api';
+import { FileSearch, ServerOff } from 'lucide-react';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { useUiStore } from '@/stores/uiStore';
-import { toast } from '@/stores/toastStore';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Badge, StatusPill } from '@/components/ui/Badge';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Label, Textarea } from '@/components/ui/Field';
-import { QueryBoundary } from '@/components/ui/States';
+import { EmptyState, PageSkeleton } from '@/components/ui/States';
 import { Table, TableContainer, TBody, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { AiDraftPanel } from '@/components/ai/AiDraftPanel';
-import { ConfirmedMeta, HumanReviewPanel } from '@/components/ai/HumanReviewPanel';
 import { BarList } from '@/components/charts/BarList';
+import { useOffboardingData } from './api';
+import { AgentRunCard } from './AgentRunCard';
+import { RecordDetailDialog } from './RecordDetailDialog';
+import { AiReport, HrReviewPanel } from './ReportReview';
+import { TaskList } from './TaskList';
 
+/**
+ * 오프보딩 — 기능 흐름
+ * 1 기록 불러오기 · 2 사유 분류 · 3 반복 이슈 · 4 개선 인사이트  → AI 에이전트 (server/offboarding/agent.js)
+ * 5 HR 검토 · 6 리더 전달 · 후속 기록                              → 사람 (HrReviewPanel, TaskList)
+ */
 export default function OffboardingPage() {
-  const query = useOffboarding();
-  return <QueryBoundary query={query}>{(data) => <Offboarding data={data} />}</QueryBoundary>;
+  const query = useOffboardingData();
+  if (query.isPending) return <PageSkeleton />;
+  if (query.isError) {
+    return (
+      <Card>
+        <EmptyState
+          icon={ServerOff}
+          title="오프보딩 API 서버에 연결할 수 없습니다"
+          description={`${query.error.message} — 터미널에서 npm run dev:server (또는 npm run dev:all) 로 API 서버를 실행해 주세요.`}
+          action={<Button onClick={() => query.refetch()}>다시 연결</Button>}
+        />
+      </Card>
+    );
+  }
+  return <Offboarding data={query.data} />;
 }
 
 function Offboarding({ data }) {
   const role = useUiStore((s) => s.role);
-  const [selectedId, setSelectedId] = useState(data.interviews[0].id);
-  const [report, setReport] = useState({
-    status: data.report.status,
-    hrText: data.report.aiDraft,
-    savedText: data.report.aiDraft,
-    deliveredAt: null,
-  });
-  const [tasks, setTasks] = useState(data.tasks);
-  const selected = data.interviews.find((i) => i.id === selectedId);
-  const delivered = report.status === 'DELIVERED';
-  const hrEditable = role === 'hr' && !delivered;
-  const dirty = report.hrText !== report.savedText;
-
-  const save = () => {
-    setReport((r) => ({ ...r, savedText: r.hrText }));
-    toast('보고서 수정 내용을 저장했습니다.');
-  };
-  const deliver = () => {
-    setReport((r) => ({
-      ...r,
-      savedText: r.hrText,
-      status: 'DELIVERED',
-      deliveredAt: new Date().toISOString(),
-    }));
-    setTasks((list) =>
-      list.map((t) =>
-        t.status.label === '전달 대기' ? { ...t, status: { label: '리더 확인 중', tone: 'warning' } } : t,
-      ),
-    );
-    toast('조직 개선 보고서와 개선 과제를 리더에게 전달했습니다.');
-  };
+  const [openRecord, setOpenRecord] = useState(null);
+  const { aggregates, categories, report } = data;
+  const hasAnalysis = aggregates.totals.analyzed > 0;
 
   return (
     <div className="flex flex-col gap-6">
-      {/* 상단 분석 */}
+      <AgentRunCard data={data} canRun={role === 'hr'} />
+
+      {/* 2~3: 분류 · 조직별 현황 */}
       <div className="grid grid-cols-1 items-stretch gap-6 xl:grid-cols-12">
         <AiDraftPanel
           className="xl:col-span-6"
-          title={`AI 퇴사 사유 분류 (${data.reasons.window} · ${data.reasons.total}건)`}
+          title={`AI 퇴사 사유 분류 (${aggregates.totals.analyzed}건)`}
           kind="analysis"
-          generatedAt={formatDateTime(data.reasons.generatedAt)}
+          generatedAt={report ? formatDateTime(report.generatedAt) : undefined}
+          footnote={hasAnalysis ? undefined : false}
         >
-          <BarList caption="퇴사 사유 유형별 비율" items={data.reasons.items} />
+          {hasAnalysis ? (
+            <>
+              <BarList
+                caption="본인이 밝힌 주 퇴사 사유 분류"
+                items={aggregates.primaryReasons.map((p) => ({ label: p.label, count: p.count }))}
+              />
+              {aggregates.totals.records > aggregates.totals.interviewed && (
+                <p className="type-body-sm text-on-surface-variant">
+                  인터뷰를 하지 않은 {aggregates.totals.records - aggregates.totals.interviewed}건은 분류에서
+                  제외했습니다.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="type-body-sm text-on-surface-variant">
+              아직 분석 결과가 없습니다. 위에서 AI 분석을 실행해 주세요.
+            </p>
+          )}
         </AiDraftPanel>
 
-        <AiDraftPanel
-          className="xl:col-span-6"
-          title="조직별 이탈 이슈 분포 및 반복 패턴"
-          kind="analysis"
-          footnote={false}
-        >
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {data.orgs.map((o) => (
+        <Card className="flex h-full flex-col gap-4 xl:col-span-6">
+          <CardHeader
+            title="조직별 퇴사 현황"
+            description="퇴사 건수는 퇴사자 관리 DB 기준, 주요 이슈는 AI 분류 기준입니다."
+          />
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {aggregates.byDivision.map((d) => (
               <li
-                key={o.name}
-                className="rounded-base border border-outline-variant bg-surface-container-lowest p-3 text-center"
+                key={d.division}
+                className="flex flex-col gap-1 rounded-base border border-outline-variant bg-surface-container-low p-3"
               >
-                <div className="type-label-md text-on-surface-variant">{o.name}</div>
-                <div className="mt-1 type-headline-lg text-on-surface tabular-nums">{o.count}건</div>
-                <div className="type-body-sm text-on-surface-variant">{o.topIssue}</div>
+                <span className="type-label-md text-on-surface-variant">{d.division}</span>
+                <span className="type-headline-lg text-on-surface tabular-nums">{d.total}건</span>
+                {d.topCategory ? (
+                  <span className="flex flex-wrap items-center gap-1 type-body-sm text-on-surface-variant">
+                    <Badge tone="ai">AI</Badge>
+                    {d.topCategory.label}
+                    <span className="tabular-nums">({d.topCategory.count}건)</span>
+                  </span>
+                ) : (
+                  <span className="type-body-sm text-on-surface-variant">분석된 인터뷰 없음</span>
+                )}
               </li>
             ))}
           </ul>
-          <div className="flex items-start gap-2 rounded-base border border-error/30 bg-error-container/40 p-3">
-            <AlertOctagon size={18} strokeWidth={1.75} className="mt-0.5 shrink-0 text-error" aria-hidden />
-            <p className="type-body-sm text-on-surface">
-              <span className="mr-1 type-label-md text-on-error-container">반복 이슈 감지:</span>
-              {data.pattern}
-            </p>
-          </div>
-        </AiDraftPanel>
+        </Card>
       </div>
 
-      {/* 하단 */}
+      {/* 기록 목록 + 4~6: 보고서 · HR 검토 · 과제 */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-        <Card as="section" padded={false} aria-labelledby="interviews-title" className="overflow-hidden xl:col-span-5">
+        <Card as="section" padded={false} aria-labelledby="records-title" className="overflow-hidden xl:col-span-5">
           <CardHeader
             className="border-b border-outline-variant p-4"
-            title={<span id="interviews-title">퇴사 인터뷰 기록 (익명화)</span>}
+            title={<span id="records-title">퇴사 기록 (익명화)</span>}
+            description="행을 누르면 정리본과 AI 분류 근거를 볼 수 있습니다."
             actions={
-              <span className="type-mono-sm text-on-surface-variant tabular-nums">
-                최근 {data.interviews.length}건
-              </span>
+              <span className="type-mono-sm text-on-surface-variant tabular-nums">{data.records.length}건</span>
             }
           />
           <TableContainer>
             <Table>
               <THead>
                 <tr>
-                  <Th>인터뷰 ID · 조직</Th>
-                  <Th>AI 분류 사유</Th>
+                  <Th>기록 ID · 조직</Th>
+                  <Th>AI 분류 (주 사유)</Th>
                 </tr>
               </THead>
               <TBody>
-                {data.interviews.map((i) => (
-                  <Tr key={i.id} selected={i.id === selectedId} onActivate={() => setSelectedId(i.id)}>
+                {[...data.records].reverse().map((r) => (
+                  <Tr key={r.id} selected={openRecord === r.id} onActivate={() => setOpenRecord(r.id)}>
                     <Td>
                       <div className="type-mono-sm text-on-surface">
-                        {i.id} · {i.org}
+                        {r.id} · {r.division}
                       </div>
                       <div className="type-body-sm text-on-surface-variant tabular-nums">
-                        {i.tenure} · {formatDate(i.date)}
+                        {r.team} · 근속 {r.tenure} · {formatDate(r.exitDate)}
                       </div>
                     </Td>
                     <Td>
-                      <Badge tone="ai">{i.category}</Badge>
+                      {r.analysis ? (
+                        <Badge tone="ai">{categories[r.analysis.primaryCategory]}</Badge>
+                      ) : (
+                        <Badge tone="neutral">{r.hasInterview ? '분석 전' : `인터뷰 없음 · ${r.endType}`}</Badge>
+                      )}
                     </Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
           </TableContainer>
-          {selected && (
-            <div className="border-t border-outline-variant bg-surface-container-low p-4">
-              <div className="mb-1 type-label-md text-on-surface-variant">
-                <span className="type-mono-sm">{selected.id}</span> 인터뷰 요약
-              </div>
-              <p className="type-body-sm text-on-surface">{selected.summary}</p>
-            </div>
-          )}
         </Card>
 
         <section aria-label="조직 개선 인사이트 및 후속 조치" className="flex flex-col gap-4 xl:col-span-7">
-          <AiDraftPanel
-            title="조직 개선 인사이트 보고서"
-            kind="draft"
-            source="퇴사 인터뷰 15건 기반"
-            generatedAt={formatDateTime(data.report.generatedAt)}
-          >
-            <p className="rounded-base border border-outline-variant bg-surface-container-lowest p-3 type-body-sm whitespace-pre-line text-on-surface">
-              {data.report.aiDraft}
-            </p>
-          </AiDraftPanel>
-
-          <HumanReviewPanel
-            title="HR 검토 및 수정"
-            role="hr"
-            owner="박서연 HR 매니저"
-            status={
-              delivered ? (
-                <StatusPill tone="success">리더 전달 완료</StatusPill>
-              ) : (
-                <StatusPill tone="warning">HR 검토 중</StatusPill>
-              )
-            }
-            locked={role !== 'hr' && !delivered}
-            footer={
-              hrEditable && (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={report.hrText === data.report.aiDraft}
-                    onClick={() => setReport((r) => ({ ...r, hrText: data.report.aiDraft }))}
-                  >
-                    AI 초안으로 되돌리기
-                  </Button>
-                  <Button variant="secondary" onClick={save} disabled={!dirty}>
-                    보고서 수정 저장
-                  </Button>
-                  <Button leftIcon={Send} onClick={deliver} disabled={!report.hrText.trim()}>
-                    리더에게 개선 과제 전달
-                  </Button>
-                </>
-              )
-            }
-          >
-            <div>
-              <Label htmlFor="report-body" className="type-body-sm font-normal text-on-surface-variant">
-                리더에게 전달될 최종 보고서 (AI 초안을 바탕으로 HR이 수정)
-              </Label>
-              <Textarea
-                id="report-body"
-                rows={5}
-                className="type-body-sm"
-                value={report.hrText}
-                disabled={!hrEditable}
-                onChange={(e) => setReport((r) => ({ ...r, hrText: e.target.value }))}
+          {report ? (
+            <>
+              <AiReport report={report} categories={categories} onOpenRecord={setOpenRecord} />
+              <HrReviewPanel key={report.id} report={report} editable={role === 'hr'} locked={role !== 'hr'} />
+            </>
+          ) : (
+            <Card>
+              <EmptyState
+                icon={FileSearch}
+                title="아직 조직 개선 보고서가 없습니다"
+                description="AI 분석을 실행하면 반복 이슈와 개선 과제 초안이 여기에 만들어지고, HR 담당자가 검토해 리더에게 전달합니다."
               />
-            </div>
-            {delivered && <ConfirmedMeta by="박서연 HR 매니저" at={formatDateTime(report.deliveredAt)} />}
-          </HumanReviewPanel>
-
-          <Card className="flex flex-col gap-2">
-            <CardHeader as="h3" title="리더 전달 과제 및 후속 조치 상태" />
-            <ul className="divide-y divide-outline-variant">
-              {tasks.map((t) => (
-                <li key={t.id} className="flex items-center justify-between gap-4 py-3">
-                  <div>
-                    <div className="type-label-md text-on-surface">{t.title}</div>
-                    <div className="type-body-sm text-on-surface-variant tabular-nums">
-                      전달 대상: {t.target} ·{' '}
-                      {t.doneAt ? `${formatDate(t.doneAt)} 완료` : `기한 ${formatDate(t.due)}`}
-                    </div>
-                  </div>
-                  <StatusPill tone={t.status.tone}>{t.status.label}</StatusPill>
-                </li>
-              ))}
-            </ul>
-          </Card>
+            </Card>
+          )}
+          <TaskList tasks={data.tasks} role={role} />
         </section>
       </div>
+
+      <RecordDetailDialog recordId={openRecord} categories={categories} onClose={() => setOpenRecord(null)} />
     </div>
   );
 }
