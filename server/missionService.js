@@ -565,10 +565,12 @@ export function createMissionService(env = process.env, hooks = {}) {
   /** JD 의 자격 요건 글을 요건 목록으로 나눈다 ("[필수] A / B / C") */
   const splitRequirements = (requirements) =>
     String(requirements ?? '')
+      // 잘못 붙여 넣은 주소는 "/" 에서 쪼개져 요건처럼 보이므로 먼저 뺀다
+      .replace(/https?:\/\/[A-Za-z0-9.\-_:@%]*\/?/g, ' ')
       .replace(/\[(필수|우대)\]/g, '')
       .split(/\s*\/\s*|\n+/)
       .map((x) => x.trim())
-      .filter(Boolean)
+      .filter((x) => /[가-힣A-Za-z]{2}/.test(x))
       .slice(0, 12);
 
   /** 작업용: 분석에 넣을 자료. AI 에는 가린 본문과 공고 요건만 들어간다 (이름 · 연락처 · 처우 없음) */
