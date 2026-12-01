@@ -284,3 +284,119 @@ grant select, insert, update, delete on
   public.one_on_one_records, public.one_on_one_actions,
   public.offboarding_interviews, public.offboarding_tasks, public.hr_mission_insights
   to service_role;
+
+-- ── 6. 백엔드 작업 · 알림 · 정기 실행 · 이력서 본문 · 감사 기록 ─────────────────────
+-- 설계: docs/jobs-design.md. 화면 테이블(5절)과 따로 묶여 있어, 이 절을 실행하기 전에도 화면 저장은 그대로 동작한다.
+
+-- 오래 걸리는 일(Claude 호출 등)을 등록해 두고 뒤에서 처리한다
+create table if not exists public.hr_jobs (
+  id            text primary key,                  -- job-<8자>
+  type          text not null,                     -- probation.criteria · recruiting.analyze · one-on-one.sync · one-on-one.analyze
+  status        text not null default 'queued'
+                check (status in ('queued', 'running', 'succeeded', 'failed', 'canceled')),
+  target_ref    text,                              -- 대상 기록 '<테이블>:<id>'
+  dedupe_key    text not null,                     -- '<type>:<target_ref>'
+  payload       jsonb not null default '{}',       -- 대상 id · 옵션만. 본문이나 개인정보는 넣지 않는다
+  result        jsonb,                             -- 요약(만든 항목 수 등). AI 가 쓴 내용은 대상 테이블에 저장한다
+  error         text,
+  attempts      integer not null default 0,
+  run_after     timestamptz not null default now(),
+  requested_by  text,
+  model         text,
+  created_at    timestamptz not null default now(),
+  started_at    timestamptz,
+  finished_at   timestamptz
+);
+-- 같은 대상에 같은 작업이 겹쳐 돌지 않게 한다
+create unique index if not exists hr_jobs_active_dedupe_idx
+  on public.hr_jobs (dedupe_key) where status in ('queued', 'running');
+create index if not exists hr_jobs_status_idx on public.hr_jobs (status, run_after);
+create index if not exists hr_jobs_created_idx on public.hr_jobs (created_at desc);
+
+-- 사람에게 보낼 알림. 먼저 쌓고, 보내는 방법(channel)은 갈아 끼운다
+create table if not exists public.hr_outbox (
+  id          text primary key,                    -- nt-<8자>
+  kind        text not null,                       -- probation.request · one-on-one.action · offboarding.report · onboarding.remind …
+  recipient   text not null,
+  title       text not null,
+  body        text not null default '',            -- 링크와 요지만. 평가 · 면담 내용은 넣지 않는다
+  source_ref  text,
+  status      text not null default 'pending' check (status in ('pending', 'sent', 'failed', 'skipped')),
+  channel     text,
+  dedupe_key  text not null unique,                -- '<kind>:<source_ref>:<recipient>:<날짜>' 같은 알림이 하루에 두 번 가지 않게
+  error       text,
+  created_at  timestamptz not null default now(),
+  sent_at     timestamptz
+);
+create index if not exists hr_outbox_status_idx on public.hr_outbox (status, created_at);
+create index if not exists hr_outbox_source_idx on public.hr_outbox (source_ref);
+
+-- 정기 실행 기록. id = '<name>@<slot>' 이라 같은 회차가 두 번 돌지 않는다. 'worker.heartbeat' 행은 워커 생존 표시
+create table if not exists public.hr_cron_runs (
+  id           text primary key,
+  name         text not null,
+  slot         text not null,
+  status       text not null default 'running' check (status in ('running', 'succeeded', 'failed')),
+  summary      jsonb,
+  started_at   timestamptz not null default now(),
+  finished_at  timestamptz
+);
+create index if not exists hr_cron_runs_name_idx on public.hr_cron_runs (name, started_at desc);
+
+-- 이력서 본문 (id = recruiting_resumes.id). AI 에는 masked_text 만 들어간다.
+-- 원문의 연락처 · 주소 · 주민번호는 AES-256-GCM 암호문으로만 저장한다 (키: .env.local 의 AES_256_ENCRYPTION_KEY)
+create table if not exists public.recruiting_resume_bodies (
+  id                   text primary key,
+  candidate_id         text,
+  job_id               text,
+  alias                text,                       -- 지원자-<공고>-<순번>
+  masked_text          text not null,              -- 가린 본문 (AI 입력용)
+  mask_report          jsonb not null default '{}',-- 가린 항목별 개수
+  mask_confirmed_at    timestamptz,                -- HR 담당자가 가림을 확인한 때. 확인된 것만 분석한다
+  mask_confirmed_role  text,
+  raw_text             text,                       -- 원문에서 개인정보 자리를 ⟦PII:n⟧ 으로 바꾼 본문. 가림 확인 뒤에 채운다
+  pii_enc              jsonb,                      -- [{ n, kind, value: '<암호문>' }]
+  raw_enc              text,                       -- 원문 전체의 암호문
+  enc_key_id           text,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now()
+);
+create index if not exists recruiting_resume_bodies_candidate_idx on public.recruiting_resume_bodies (candidate_id);
+
+-- 누가 어떤 역할로 무엇을 했는지 (역할 헤더 기록, 원문 열람, 검토 단계 변경)
+create table if not exists public.hr_audit_log (
+  id            text primary key,
+  resource_ref  text not null,
+  action        text not null,
+  role          text,
+  detail        jsonb,
+  at            timestamptz not null default now()
+);
+create index if not exists hr_audit_log_resource_idx on public.hr_audit_log (resource_ref, at desc);
+
+alter table public.hr_jobs enable row level security;
+alter table public.hr_outbox enable row level security;
+alter table public.hr_cron_runs enable row level security;
+alter table public.recruiting_resume_bodies enable row level security;
+alter table public.hr_audit_log enable row level security;
+grant select, insert, update, delete on
+  public.hr_jobs, public.hr_outbox, public.hr_cron_runs,
+  public.recruiting_resume_bodies, public.hr_audit_log
+  to service_role;
+
+-- ── 7. 온보딩 체크리스트 — 데이터팩 반영에 쓰는 열 ──────────────────────────────
+-- npm run seed:onboarding -- --datapack <폴더> 로 데이터팩의 56항목을 넣을 때 쓴다. 넣기 전에는 비어 있고 서버가 쓰지 않는다.
+alter table public.onboarding_checklist_items
+  add column if not exists phase          text,    -- 단계 (합격 확정 직후 · 입사 전 · 입사 당일 …)
+  add column if not exists due_rule       text,    -- 기준일 원문 (확정+2일 · D-7 · D+0 · 첫 주 …)
+  add column if not exists owner          text,    -- 담당 (입사자 · 인사 · 리더 · 총무 …)
+  add column if not exists co_owner       text,
+  add column if not exists condition      text,
+  add column if not exists done_criteria  text,
+  add column if not exists guide_doc      text;
+alter table public.onboarding_checklist_progress
+  add column if not exists due_date       date,
+  add column if not exists done_by        text,
+  add column if not exists rechecked_at   date;
+alter table public.onboarding_hires
+  add column if not exists confirmed_at   date;    -- 합격 확정일 (기한 계산 기준)

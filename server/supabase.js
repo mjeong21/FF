@@ -62,3 +62,29 @@ export async function remove({ url, key }, table, filter) {
     }),
   );
 }
+
+/** PATCH /rest/v1/<table>?<filter> — 조건에 맞는 행만 고치고, 고친 행을 돌려준다 (조건부 수정: 작업 집기 등) */
+export async function update({ url, key }, table, filter, patch) {
+  const r = await check(
+    await fetch(`${url}/rest/v1/${table}?${filter}`, {
+      method: 'PATCH',
+      headers: headers(key, { prefer: 'return=representation' }),
+      body: JSON.stringify(patch),
+      signal: AbortSignal.timeout(15000),
+    }),
+  );
+  return r.json();
+}
+
+/** 같은 id 가 없을 때만 넣는다. 넣었으면 그 행을, 이미 있으면 null 을 돌려준다 */
+export async function insertNew({ url, key }, table, row) {
+  const r = await check(
+    await fetch(`${url}/rest/v1/${table}?on_conflict=id`, {
+      method: 'POST',
+      headers: headers(key, { prefer: 'resolution=ignore-duplicates,return=representation' }),
+      body: JSON.stringify([row]),
+      signal: AbortSignal.timeout(15000),
+    }),
+  );
+  return (await r.json())[0] ?? null;
+}

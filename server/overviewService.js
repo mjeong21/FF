@@ -488,6 +488,12 @@ export function createOverviewService(env = process.env, deps = {}) {
     const exists = (await rows()).find((r) => r.id === id);
     return exists ? toItem(exists) : createItem({ id, ...input });
   }
+  /** sourceRef 가 같은 항목이 없을 때만 등록한다 (정기 실행이 같은 일을 다시 만들지 않게). created 로 새로 만들었는지 알린다 */
+  async function ensureLinked({ sourceRef, ...input }) {
+    const exists = (await rows()).find((r) => r.source_ref === sourceRef);
+    if (exists) return { ...toItem(exists), created: false };
+    return { ...(await createItem({ ...input, sourceRef })), created: true };
+  }
   async function completeLinked(id, decisionLabel) {
     const row = (await rows()).find((r) => r.id === id);
     if (!row || row.stage === 'done') return null;
@@ -544,6 +550,7 @@ export function createOverviewService(env = process.env, deps = {}) {
     transition,
     deleteItem,
     upsertLinked,
+    ensureLinked,
     completeLinked,
     syncLinked,
     reset,

@@ -12,10 +12,10 @@
 | 온보딩 › 체크리스트 | 체크 | — | `onboarding_checklist_progress` | **구현** |
 | 온보딩 › 답 등록 | HR 공식 답변, 출처, 반영 범위 | 답을 규정 색인에 추가 | `onboarding_questions`, `onboarding_kb_chunks` | **구현** |
 | 온보딩 › 진행률 | 리마인드 기록 | — | `onboarding_hires.reminded_at` | **구현** |
-| 채용 | JD 자격 요건 수정, 이력서 파일 이름, HR 검토 메모, 리더 의견·승인/보류 | 분석 실행 시각 | `recruiting_jobs`, `recruiting_resumes`, `recruiting_candidates` | **구현** (9절) |
-| 수습평가 | 평가 기준 확정, 리더 최종 판단·의견 | 질문 재생성 시각 | `probation_targets` | **구현** (9절) |
-| 원온원 | 후속 조치 등록·상태 변경 | 동기화 시각 | `one_on_one_actions`, `hr_mission_insights` | **구현** (9절) |
-| 오프보딩 | 보고서 수정, 리더 전달 | 과제 상태 | `hr_mission_insights`, `offboarding_tasks` | **구현** (9절) |
+| 채용 | JD 자격 요건 수정, 이력서(파일 이름 또는 본문), 가림 확인, HR 검토 메모, 리더 의견·승인/보류 | AI 적합성 분석 초안(작업) | `recruiting_jobs`, `recruiting_resumes`, `recruiting_candidates` | **구현** (9절) |
+| 수습평가 | 평가 기준 확정, 리더 최종 판단·의견 | 평가 질문 초안(작업), 평가자 알림 | `probation_targets` | **구현** (9절) |
+| 원온원 | 후속 조치 등록·상태 변경 | 면담 기록 동기화·요약 카드(작업), 담당 리더 알림 | `one_on_one_actions`, `hr_mission_insights` | **구현** (9절) |
+| 오프보딩 | 보고서 수정, 리더 전달 | 과제 상태, 전달 알림 | `hr_mission_insights`, `offboarding_tasks` | **구현** (9절) |
 
 Overview의 지표 4개(HR 검토 대기, 리더 판단 대기, AI 처리, 주간 완료율)는 지금까지 고정된 숫자였다. 이를 실제 데이터로 만들려면 «AI가 만든 초안을 사람이 검토·판단하는 일 한 건»을 한 행으로 쌓는 곳이 필요하다. 그것이 **업무 항목(`hr_work_items`)** 이고, 지표는 저장하지 않고 이 테이블을 그때그때 세어 낸다.
 
@@ -41,12 +41,14 @@ Overview의 지표 4개(HR 검토 대기, 리더 판단 대기, AI 처리, 주�
 | 400 | `invalid_json` | 본문이 JSON 객체가 아님 |
 | 400 | `invalid_input` | 값이 규칙에 맞지 않음. `fields`에 칸별 이유 |
 | 400 | `confirm_required` | 초기화 요청에 확인 값이 없음 |
+| 403 | `forbidden_role` | `x-hr-role` 헤더의 역할로는 할 수 없는 동작 (헤더가 없으면 통과. jobs-design.md 7절) |
 | 404 | `not_found` | 그 id의 대상이 없거나 없는 경로 |
 | 405 | `method_not_allowed` | 그 경로에서 받지 않는 메서드 |
 | 409 | `conflict` | 같은 id가 이미 있음 |
 | 409 | `invalid_transition` | 규칙에 없는 단계 전환 |
-| 413 | `too_large` | 본문이 100KB를 넘음 |
+| 413 | `too_large` | 본문이 100KB를 넘음 (이력서 등록만 1MB) |
 | 500 | `server_error` | 저장소 오류 등 |
+| 503 | `encryption_unavailable` | 암호화 키가 없어 이력서 본문을 저장할 수 없음 |
 
 ## 3. 업무 항목 (Overview)
 
@@ -322,8 +324,18 @@ REVISION_REQUESTED ─┘
 
 `LEADER_APPROVAL`로 넘기려면 HR 검토 메모가 있어야 한다(400). 규칙에 없는 전환은 409.
 
-### 9-3. 아직 흉내인 것
+### 9-3. AI 작업 · 알림 · 역할 확인
 
-> 이 절의 동작을 실제로 만드는 백엔드 설계(작업·알림·정기 실행)는 [jobs-design.md](jobs-design.md)에 있다. 아직 구현 전이다.
+«AI 적합성 분석 실행», «AI 평가 질문 재생성», «Notion 재동기화»는 **작업을 등록**하고 바로 답한다. 초안은 몇 초 뒤 작업이 끝나면 기록에 반영된다. 평가 기준 확정·후속 조치 등록·보고서 전달·리마인드는 **알림을 쌓는다**(실제 메신저로 보내지는 않고 기록만 한다). 요청에 `x-hr-role` 헤더가 있으면 서버가 역할을 확인한다(없으면 통과).
 
-화면의 «AI 적합성 분석 실행», «AI 평가 질문 재생성», «Notion 재동기화» 버튼은 분석 모델·Notion 연동이 없어 시각만 기록한다. 저장돼 있는 분석 결과는 예시 데이터다. 사람이 하는 검토·판단·등록만 실제로 저장된다. 역할(HR 담당자 / 현업 리더)에 따른 잠금은 화면에서만 하고 서버는 확인하지 않는다(로그인이 없다).
+경로·응답·테이블·정기 실행은 [jobs-design.md](jobs-design.md)에 있다. 기존 경로의 응답은 지금 필드를 그대로 두고 `job`·`jobs`·`skipped`·`notifications`만 더했다.
+
+| 새 경로 | 내용 |
+|---|---|
+| `GET /api/jobs` · `GET /api/jobs/<id>` · `POST /api/jobs/<id>/cancel` · `retry` | 작업 상태 |
+| `GET /api/cron` · `POST /api/cron/<name>/run` | 정기 실행 일정, 지금 한 번 돌리기 |
+| `GET /api/notifications` | 쌓인 알림 |
+| `GET` · `PATCH /api/recruiting/resumes/<id>` · `POST …/mask-confirm` · `GET …/original` | 이력서 가린 본문 보기·고치기, 가림 확인, 원문 보기(HR만) |
+| `GET /api/onboarding/hires/<id>/checklist` | 입사자 한 명의 전체 체크리스트 |
+
+아직 흉내인 것: 알림 발송(기록만), 실제 Notion 연동(데이터팩의 가공 기록을 읽는다), 로그인(역할 헤더는 누구나 바꿀 수 있다).

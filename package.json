@@ -16,7 +16,11 @@
     "litellm": "services/litellm/serve.sh",
     "claude-local": "node services/claude-local/server.mjs",
     "seed:overview": "node --env-file-if-exists=.env.local scripts/seed-overview.mjs",
-    "seed:missions": "node --env-file-if-exists=.env.local scripts/seed-missions.mjs"
+    "seed:missions": "node --env-file-if-exists=.env.local scripts/seed-missions.mjs",
+    "seed:onboarding": "node --env-file-if-exists=.env.local scripts/seed-onboarding.mjs",
+    "worker": "node --env-file-if-exists=.env.local scripts/worker.mjs",
+    "job": "node --env-file-if-exists=.env.local scripts/worker.mjs --once",
+    "test": "node --test tests/"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",

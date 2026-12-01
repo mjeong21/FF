@@ -12,7 +12,10 @@
 //   DELETE /api/work-items/<id>
 // 채용 · 수습평가 · 원온원 · 오프보딩 (server/missionService.js)
 //   GET   /api/recruiting                         PATCH /api/recruiting/jobs/<id> { requirements }
-//   POST  /api/recruiting/resumes { files }       POST  /api/recruiting/analyze
+//   POST  /api/recruiting/resumes { files, jobId? }   files: 파일 이름 또는 { name, text, applicantName? } (본문은 가려서 저장)
+//   GET   /api/recruiting/resumes/<id>            PATCH /api/recruiting/resumes/<id> { maskedText }
+//   POST  /api/recruiting/resumes/<id>/mask-confirm { extraPii? }   GET /api/recruiting/resumes/<id>/original (HR 만)
+//   POST  /api/recruiting/analyze { candidateIds? }   분석 작업 등록
 //   PATCH /api/recruiting/candidates/<id> { hrNote?, leaderNote?, status? }
 //   GET   /api/probation                          POST  /api/probation/targets/<id>/criteria/regenerate
 //   POST  /api/probation/targets/<id>/criteria/confirm { items }
@@ -26,13 +29,19 @@
 //   GET  /api/onboarding/suggestions             제시질문
 //   GET  /api/onboarding                         화면 전체 상태
 //   POST /api/onboarding/ask { message, history, stream? }   답변 (+ 넘긴 질문). stream: true 면 SSE
-//   POST /api/onboarding/checklist { itemId, done }
+//   POST /api/onboarding/checklist { itemId, done, doneBy? }
+//   GET  /api/onboarding/hires/<id>/checklist?owner=&phase=   입사자 한 명의 전체 체크리스트 (HR 용)
 //   POST /api/onboarding/questions/<id>/answer { answer, source, scope }
 //   POST /api/onboarding/remind
+// 백엔드 작업 (server/jobs/, 설계: docs/jobs-design.md)
+//   GET  /api/jobs?type=&status=&targetRef=      GET  /api/jobs/<id>
+//   POST /api/jobs/<id>/cancel                   POST /api/jobs/<id>/retry
+//   GET  /api/cron                               POST /api/cron/<name>/run   일정 하나를 지금 한 번
+//   GET  /api/notifications?sourceRef=&status=&kind=   쌓인 알림 (보내는 방법은 지금 기록만: log)
 import { readFileSync } from 'node:fs';
-import { createOnboardingService } from './onboardingService.js';
-import { createMissionService } from './missionService.js';
-import { ApiError, createOverviewService } from './overviewService.js';
+import { createServices } from './compose.js';
+import { ApiError } from './overviewService.js';
+import { checkRole } from './roles.js';
 import { selectAll, supabaseConfig } from './supabase.js';
 
 const SEED = JSON.parse(
@@ -48,6 +57,9 @@ const API_PREFIXES = [
   '/api/one-on-one',
   '/api/offboarding',
   '/api/missions',
+  '/api/jobs',
+  '/api/notifications',
+  '/api/cron',
 ];
 
 const pick = (rows) =>
@@ -95,33 +107,8 @@ export function createSuggestionLoader(env = process.env) {
 export function hrApi(env = process.env) {
   const loadSuggestions = createSuggestionLoader(env);
 
-  // 온보딩의 미답변 질문은 Overview 의 업무 항목과 짝을 맞춘다: 넘기면 HR 검토 대기로 등록, 답을 등록하면 완료
-  const linkId = (q) => `wi-q-${q.id}`;
-  const tomorrow = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-  const onboarding = createOnboardingService(env, {
-    onEscalated: (q) =>
-      overview.upsertLinked({
-        id: linkId(q),
-        mission: 'onboarding',
-        subject: `온보딩 도우미 미답변 질문 · "${q.text}"`.slice(0, 200),
-        detail: `${q.asker}${q.askerMeta ? ` (${q.askerMeta})` : ''} · ${q.reason}`,
-        aiStatus: q.aiDraft ? 'AI 답변 초안' : '답변 근거 없음',
-        decisionLabel: 'HR 답변 등록 필요',
-        actionLabel: '답 등록',
-        path: '/onboarding/questions',
-        dueDate: tomorrow(),
-        sourceRef: `onboarding_questions:${q.id}`,
-      }),
-    onAnswered: (q) => overview.completeLinked(linkId(q), 'HR 답변 등록 완료'),
-  });
-  const overview = createOverviewService(env, { onboardingSummary: () => onboarding.summary() });
-
-  // 미션 화면에서 검토 단계가 바뀌면 Overview 의 업무 항목도 같은 단계로 맞춘다
-  const missions = createMissionService(env, { onStage: (e) => overview.syncLinked(e) });
+  const services = createServices(env);
+  const { onboarding, overview, missions, queue, outbox } = services;
 
   const send = (res, status, data) => {
     res.statusCode = status;
@@ -129,12 +116,12 @@ export function hrApi(env = process.env) {
     res.setHeader('cache-control', 'no-store');
     res.end(JSON.stringify(data));
   };
-  const readJson = (req) =>
+  const readJson = (req, limit = 100_000) =>
     new Promise((resolve, reject) => {
       let body = '';
       req.on('data', (d) => {
         body += d;
-        if (body.length > 100_000) reject(new ApiError(413, 'too_large', '요청이 너무 큽니다'));
+        if (body.length > limit) reject(new ApiError(413, 'too_large', '요청이 너무 큽니다'));
       });
       req.on('end', () => {
         try {
@@ -185,15 +172,35 @@ export function hrApi(env = process.env) {
   }
 
   /** @returns true 면 처리함 */
-  async function onboardingRoutes(req, res, path) {
+  async function onboardingRoutes(req, res, path, query) {
+    const hireList = path.match(/^\/api\/onboarding\/hires\/([^/]+)\/checklist$/);
+    if (req.method === 'GET' && hireList)
+      return (
+        send(
+          res,
+          200,
+          await onboarding.hireChecklist(
+            decodeURIComponent(hireList[1]),
+            Object.fromEntries(query),
+          ),
+        ),
+        true
+      );
     if (req.method === 'GET' && path === '/api/onboarding/suggestions')
       return (send(res, 200, await loadSuggestions()), true);
     if (req.method === 'GET' && path === '/api/onboarding')
       return (send(res, 200, await onboarding.getState()), true);
     if (req.method === 'POST' && path === '/api/onboarding/checklist') {
-      const { itemId, done } = await readJson(req);
+      const { itemId, done, doneBy } = await readJson(req);
       return (
-        send(res, 200, await onboarding.setCheck({ itemId: String(itemId ?? ''), done })),
+        send(
+          res,
+          200,
+          await onboarding.setCheck(
+            { itemId: String(itemId ?? ''), done, doneBy },
+            { role: req.hrRole },
+          ),
+        ),
         true
       );
     }
@@ -265,7 +272,11 @@ export function hrApi(env = process.env) {
       return hit ? decodeURIComponent(hit[1]) : null;
     };
     let x;
+    const ctx = { role: req.hrRole };
     if (m === 'GET') {
+      if ((x = id(/^\/api\/recruiting\/resumes\/([^/]+)\/original$/)))
+        return ok(missions.getOriginal(x, ctx));
+      if ((x = id(/^\/api\/recruiting\/resumes\/([^/]+)$/))) return ok(missions.getResume(x));
       if (path === '/api/recruiting') return ok(missions.getRecruiting());
       if (path === '/api/probation') return ok(missions.getProbation());
       if (path === '/api/one-on-one') return ok(missions.getOneOnOne());
@@ -275,23 +286,30 @@ export function hrApi(env = process.env) {
     if (m === 'PATCH') {
       if ((x = id(/^\/api\/recruiting\/jobs\/([^/]+)$/)))
         return ok(missions.updateJob(x, await body()));
+      if ((x = id(/^\/api\/recruiting\/resumes\/([^/]+)$/)))
+        return ok(missions.updateMaskedText(x, await body()));
       if ((x = id(/^\/api\/recruiting\/candidates\/([^/]+)$/)))
-        return ok(missions.updateCandidate(x, await body()));
+        return ok(missions.updateCandidate(x, await body(), ctx));
       if ((x = id(/^\/api\/one-on-one\/actions\/([^/]+)$/)))
         return ok(missions.updateAction(x, await body()));
       if (path === '/api/offboarding/report') return ok(missions.saveReport(await body()));
       return false;
     }
     if (m !== 'POST') return false;
-    if (path === '/api/recruiting/resumes') return ok(missions.addResumes(await body()));
-    if (path === '/api/recruiting/analyze') return ok(missions.analyzeCandidates());
+    // 이력서 본문을 받으므로 이 경로만 1MB 까지 받는다
+    if (path === '/api/recruiting/resumes')
+      return ok(missions.addResumes(await readJson(req, 1_000_000)));
+    if ((x = id(/^\/api\/recruiting\/resumes\/([^/]+)\/mask-confirm$/)))
+      return ok(missions.confirmMask(x, await body(), ctx));
+    if (path === '/api/recruiting/analyze')
+      return ok(missions.analyzeCandidates(await body(), ctx));
     if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/criteria\/regenerate$/)))
-      return ok(missions.regenerateCriteria(x));
+      return ok(missions.regenerateCriteria(x, ctx));
     if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/criteria\/confirm$/)))
       return ok(missions.confirmCriteria(x, await body()));
     if ((x = id(/^\/api\/probation\/targets\/([^/]+)\/decision$/)))
       return ok(missions.decideProbation(x, await body()));
-    if (path === '/api/one-on-one/sync') return ok(missions.resync());
+    if (path === '/api/one-on-one/sync') return ok(missions.resync(ctx));
     if (path === '/api/one-on-one/actions')
       return (send(res, 201, await missions.createAction(await body())), true);
     if (path === '/api/offboarding/report/deliver') return ok(missions.deliverReport(await body()));
@@ -308,15 +326,66 @@ export function hrApi(env = process.env) {
     return false;
   }
 
+  /** @returns true 면 처리함 */
+  async function jobRoutes(req, res, path, query) {
+    const m = req.method;
+    if (path === '/api/cron') {
+      if (m !== 'GET') throw new ApiError(405, 'method_not_allowed', 'GET 만 됩니다');
+      return (
+        send(res, 200, {
+          items: await services.cron.status(),
+          worker: await services.workerStatus(),
+        }),
+        true
+      );
+    }
+    const cronRun = path.match(/^\/api\/cron\/([^/]+)\/run$/);
+    if (cronRun) {
+      if (m !== 'POST') throw new ApiError(405, 'method_not_allowed', 'POST 만 됩니다');
+      const run = await services.cron.runNow(decodeURIComponent(cronRun[1]));
+      services.kick(); // 방금 쌓인 알림 · 작업을 워커가 없을 때도 처리한다
+      return (send(res, 200, { run }), true);
+    }
+    if (path === '/api/notifications') {
+      if (m !== 'GET') throw new ApiError(405, 'method_not_allowed', 'GET 만 됩니다');
+      const items = await outbox.list(Object.fromEntries(query));
+      return (send(res, 200, { items, channel: outbox.channel }), true);
+    }
+    if (path === '/api/jobs') {
+      if (m !== 'GET') throw new ApiError(405, 'method_not_allowed', 'GET 만 됩니다');
+      const items = await queue.list(Object.fromEntries(query));
+      return (send(res, 200, { items, worker: await services.workerStatus() }), true);
+    }
+    const hit = path.match(/^\/api\/jobs\/([^/]+)(?:\/(cancel|retry))?$/);
+    if (!hit) return false;
+    const id = decodeURIComponent(hit[1]);
+    if (!hit[2]) {
+      if (m !== 'GET') throw new ApiError(405, 'method_not_allowed', 'GET 만 됩니다');
+      return (send(res, 200, await queue.get(id)), true);
+    }
+    if (m !== 'POST') throw new ApiError(405, 'method_not_allowed', 'POST 만 됩니다');
+    return (send(res, 200, await (hit[2] === 'cancel' ? queue.cancel(id) : queue.retry(id))), true);
+  }
+
   const middleware = async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname.replace(/\/$/, '') || '/';
     if (!API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) return next();
     try {
+      // 역할 확인(server/roles.js): 헤더가 없으면 지금처럼 통과한다
+      const acted = checkRole(req, path, env);
+      req.hrRole = acted.role;
       const handled =
         (await overviewRoutes(req, res, path, url.searchParams)) ||
-        (await onboardingRoutes(req, res, path)) ||
-        (await missionRoutes(req, res, path));
+        (await onboardingRoutes(req, res, path, url.searchParams)) ||
+        (await missionRoutes(req, res, path)) ||
+        (await jobRoutes(req, res, path, url.searchParams));
+      if (handled && acted.checked && acted.role)
+        services.audit.record({
+          resourceRef: path,
+          action: `${req.method} ${path.split('/').slice(2, 3)[0]}`,
+          role: acted.role,
+        });
       if (!handled)
         send(res, 404, {
           error: { code: 'not_found', message: `없는 API 입니다: ${req.method} ${path}` },

@@ -24,10 +24,14 @@ npm run index:onboarding      # 데이터팩 규정 → 문단 → BGE-M3 임베
 npm run eval:onboarding       # 챗봇 평가 질문 세트 (-- --llm 이면 LiteLLM 포함)
 npm run seed:overview         # Overview 데모 데이터 (-- --reset 모두 지우고 다시 / -- --dry)
 npm run seed:missions         # 채용·수습평가·원온원·오프보딩 예시 데이터 (-- --reset / -- --dry)
+npm run seed:onboarding       # 온보딩 체크리스트를 데이터팩 56항목으로 (-- --datapack [폴더] / -- --dry). 기존 체크 기록을 지운다
+npm run worker                # 작업 처리기: 정기 실행(cron) + 대기 중인 작업
+npm run job -- <이름>         # 정기 실행 하나를 지금 한 번 (예: onboarding.remind)
+npm test                      # node --test tests/ (한 파일만: node --test tests/queue.test.mjs)
 ```
 
 - `VITE_USE_MOCKS=false npm run dev` — MSW를 끄고 실제 `/api/*`로 요청을 보낸다.
-- **테스트는 없다.** Vitest/RTL은 SPEC에 계획만 있고 설치돼 있지 않다.
+- **테스트는 서버 측만 있다.** `tests/*.test.mjs`를 Node 내장 러너로 돌린다(의존성 없음). `services.test.mjs`는 Supabase·LiteLLM 없이 메모리 저장소와 가짜 LLM으로 부품을 조립해 돌린다. 화면 테스트(Vitest/RTL)는 SPEC에 계획만 있고 설치돼 있지 않다.
 - `npm run lint`는 스크립트만 있고 ESLint가 설치·설정돼 있지 않아 실패한다.
 - SPEC은 Node 20.12 호환으로 Vite 6 / React Router 7 / MSW 2에 버전을 고정했다고 적는다. 의존성 메이저 버전을 올리지 않는다.
 
@@ -37,7 +41,16 @@ npm run seed:missions         # 채용·수습평가·원온원·오프보딩 �
 
 **데이터 흐름.** 모든 화면이 실제 서버 코드와 DB를 쓴다 — `/api/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다(MSW 핸들러 목록은 비어 있다). API 전체는 [docs/api-design.md](docs/api-design.md).
 
-**채용·수습평가·원온원·오프보딩**은 `server/missionService.js` 하나가 맡는다(테이블은 SQL 5절, 예시 데이터는 `server/data/missions/`). 열 이름은 API 필드를 snake_case로 바꾼 것이라 `TABLES` 표에 필드를 추가하고 SQL에 열을 추가하면 된다. 화면은 받은 데이터를 `useState` 초깃값으로 쓰므로 조회 훅이 캐시 없이 매번 새로 읽고(`src/lib/api.js`의 `fresh`), 쓰기는 `sendJson`으로 보낸 뒤 서버가 돌려준 기록으로 상태를 바꾼다. 지원자·수습 대상자·오프보딩 보고서의 검토 단계가 바뀌면 `source_ref`가 같은 Overview 업무 항목의 단계도 바뀐다(`overviewService.syncLinked`). «AI 분석 실행»·«질문 재생성»·«Notion 재동기화»는 아직 시각만 기록하는 흉내다.
+**채용·수습평가·원온원·오프보딩**은 `server/missionService.js` 하나가 맡는다(테이블은 SQL 5절, 예시 데이터는 `server/data/missions/`). 열 이름은 API 필드를 snake_case로 바꾼 것이라 `TABLES` 표에 필드를 추가하고 SQL에 열을 추가하면 된다. 화면은 받은 데이터를 `useState` 초깃값으로 쓰므로 조회 훅이 캐시 없이 매번 새로 읽고(`src/lib/api.js`의 `fresh`), 쓰기는 `sendJson`으로 보낸 뒤 서버가 돌려준 기록으로 상태를 바꾼다. 지원자·수습 대상자·오프보딩 보고서의 검토 단계가 바뀌면 `source_ref`가 같은 Overview 업무 항목의 단계도 바뀐다(`overviewService.syncLinked`). «AI 분석 실행»·«질문 재생성»·«Notion 재동기화»는 작업을 등록하고 바로 답한다(아래).
+
+**AI 작업 · 알림 · 정기 실행**([docs/jobs-design.md](docs/jobs-design.md)). 부품은 `server/compose.js`가 조립하고 웹 앱(`server/api.js`)과 워커(`scripts/worker.mjs`)가 같은 조립을 쓴다.
+- **작업**(`server/jobs/queue.js`·`runner.js`, 테이블 `hr_jobs`): Claude 호출처럼 오래 걸리는 일. 종류별 처리는 `server/jobs/handlers/`에 프롬프트·출력 검증과 함께 있고, 결과는 `missionService`의 `apply*` 함수로만 쓴다. **작업은 초안만 쓰고 검토 단계(`status`·`confirmed`)를 바꾸지 않는다.** 워커가 없으면 웹 앱이 등록 직후 직접 처리한다(집기가 조건부 수정이라 겹쳐도 한 번만 돈다).
+- **알림**(`server/outbox.js`, `hr_outbox`): 쌓기만 하고 `log` 어댑터가 기록만 한다. 본문에 평가·면담 내용을 넣지 않는다.
+- **정기 실행**(`server/jobs/schedule.js`의 `SCHEDULE` + `cron/tasks.js`, `hr_cron_runs`): 한국 시간, 회차 id가 같아 한 번만 돈다. Supabase `pg_cron`은 로컬 LiteLLM에 닿지 못해 쓰지 않는다.
+- **이력서 본문**(`server/masking.js`·`server/crypto.js`, `recruiting_resume_bodies`): 가린 본문만 AI에 들어가고, 원문은 AES-256-GCM 암호문으로만 저장한다(키 `AES_256_ENCRYPTION_KEY`, 없으면 저장을 거절). «가림 확인»을 거친 이력서만 분석한다. 키와 평문 개인정보를 로그·응답·작업 `payload`에 쓰지 않는다.
+- **역할 확인**(`server/roles.js`): `x-hr-role` 헤더가 있으면 확인하고 없으면 통과한다(화면이 아직 보내지 않는다). 로그인이 없어 보안이 아니다.
+- **새 테이블은 화면 기록과 다른 저장소(`server/jobs/store.js`)로 묶는다.** `createStore`는 묶인 테이블 하나라도 못 읽으면 통째로 메모리로 돌고 `missionService`의 `toRow`는 표의 모든 필드를 upsert에 실으므로, 기존 테이블에 열을 더하면 SQL을 실행하지 않은 환경에서 지금 동작하는 저장이 깨진다. 새 값은 새 테이블에 둔다.
+- 채용·수습평가·원온원·오프보딩 화면은 고치지 않았다. 기존 응답 필드를 지우거나 뜻을 바꾸지 말고 새 필드만 더한다. 화면 쪽 할 일은 jobs-design.md 9절.
 
 **Overview는 저장된 숫자가 아니라 집계다.** `hr_work_items`(AI 초안을 사람이 검토·판단하는 일 한 건 = 한 행, 단계 `hr_review` → `leader_decision` → `done`)를 `server/overviewService.js`가 매번 세어 지표 4개·미션 카드·오늘의 대기 목록을 만든다. 단계는 `POST /api/work-items/<id>/transition`으로만 바꾼다(`completed_at`을 함께 맞춰야 완료율이 맞는다). 온보딩의 미답변 질문은 생길 때 업무 항목으로 등록되고 답이 등록되면 완료된다(`server/api.js`의 훅, id `wi-q-<질문 id>`). 지표 카드는 `/work-items?view=…`(`WorkItemsPage.jsx`)로 이어지고, 그 목록은 `listItems({ view })`가 지표와 같은 함수(`aiRecentOf`·`weeklyOf`)로 만들어 건수가 항상 일치한다. 데모 데이터 128건은 테이블이 비면 자동으로 들어가고, 지표가 날짜를 따라 움직이므로 `npm run seed:overview -- --reset`으로 다시 맞춘다.
 
@@ -53,7 +66,8 @@ npm run seed:missions         # 채용·수습평가·원온원·오프보딩 �
 - 모든 온보딩 페이지는 `OnboardingBoundary`로 감싼다. 화면에 들어올 때마다 `GET /api/onboarding`을 다시 읽어 `onboardingStore.hydrate()`로 덮어쓴다. 대화(`messages`)만 브라우저 세션에 남는다. `hrOnly`이면 신규 입사자 역할에 잠금 화면을 보여 준다.
 - 스토어 액션(`ask`·`toggleCheck`·`registerAnswer`·`remind`)은 모두 서버를 부른다. 업무 로직은 `server/onboardingService.js`에 있다.
 - 순환: 질문 → 서버가 답하거나, 답하지 못하면 `onboarding_questions`에 미답변 질문 생성 → HR이 답 등록(반영 범위 전체) → 그 답이 규정 색인(`onboarding_kb_chunks`, file = `HR 등록 답변`)에 들어가 다음 질문부터 도우미가 답한다. 모든 질문은 `onboarding_chat_log`에 남고, «자주 묻는 질문 순위»는 이 기록을 근거 문단(답한 질문)·문장(넘긴 질문)별로 묶어 센다.
-- 현재 입사자는 로그인 없이 `H-01` 고정이다(`server/data/onboardingSeed.js`의 `CURRENT_HIRE_ID`).
+- 현재 입사자는 로그인 없이 고정이다: `ONBOARDING_HIRE_ID`, 없으면 `H-01`(`server/data/onboardingSeed.js`의 `CURRENT_HIRE_ID`).
+- 체크리스트 항목에 담당(`owner`)이 있으면(데이터팩 56항목을 넣은 경우) **입사자가 직접 하거나 함께 하는 항목만** 입사자 화면의 `checklist`와 진행률의 기준이 된다(`isSelfItem`). 화면이 `checklist`와 `checklistTotal`을 같은 기준으로 계산하기 때문이다. 전체 기준은 `checklistAll`·`hires[].all`.
 - `computeHires`는 새 배열을 반환하므로 Zustand selector로 쓰지 말고 컴포넌트에서 `useMemo`로 호출한다.
 
 **UI 규칙 중 어기기 쉬운 것** (전체는 SPEC §4·§7·§8·§13).
@@ -84,7 +98,7 @@ npm run seed:missions         # 채용·수습평가·원온원·오프보딩 �
 | `03_온보딩_체크리스트_예시_채다온.md/.csv` | 가상 입사자 채다온(E-15, 2026-09-01 입사, 영업본부/교육운영팀)의 진행 기록 |
 | `01_노션DB_구조.md` | 온보딩 노션 DB 5개와 입사자별 온보딩 페이지의 속성·상태값 |
 
-입사자 6명(«이수진» 등)과 체크리스트 20항목(`server/data/onboardingSeed.js`)은 아직 **데이터팩과 무관한 예시**다(데이터팩은 채다온·56항목). 미답변 질문·질문 순위·챗봇 답은 예시가 아니라 실제 기록과 규정 색인에서 나온다.
+처음 들어가는 입사자 6명(«이수진» 등)과 체크리스트 20항목(`server/data/onboardingSeed.js`)은 **데이터팩과 무관한 예시**다. `npm run seed:onboarding -- --datapack`으로 데이터팩의 56항목과 채다온의 진행 기록으로 바꿀 수 있다(`server/data/onboardingDatapack.js`). 미답변 질문·질문 순위·챗봇 답은 예시가 아니라 실제 기록과 규정 색인에서 나온다.
 
 ## 온보딩 챗봇 (이 브랜치의 핵심 작업)
 

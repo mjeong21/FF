@@ -4,6 +4,7 @@
 //   4) LiteLLM 게이트웨이(:19060)로 문장을 만든다. 게이트웨이가 없거나 실패하면 규정 원문을 그대로 인용한다
 // 「문서끼리 어긋남」 표시가 붙은 문단을 쓴 답은 단정하지 않고 HR 확인으로 함께 넘긴다 (escalate: true).
 import { coverage, createKb, keywords } from './onboardingKb.js';
+import { createLlm } from './llm.js';
 
 // 근거로 인정하는 기준 (scripts/eval-onboarding.mjs 의 질문 세트로 맞춘 값)
 const SIM_STRONG = 0.56; // 벡터 유사도가 이 이상이면 근거로 본다
@@ -74,24 +75,7 @@ function buildPrompt(message, history, hits) {
 }
 
 export function createChat(env = process.env, kb = createKb(env)) {
-  const llmUrl = (env.ONBOARDING_LITELLM_URL ?? 'http://127.0.0.1:19060').replace(/\/$/, '');
-  const llmKey = env.ONBOARDING_LITELLM_KEY ?? env.LITELLM_MASTER_KEY ?? '';
-  const auth = llmKey ? { authorization: `Bearer ${llmKey}` } : {};
-  let model = env.ONBOARDING_LLM_MODEL ?? null;
-
-  /** 모델 이름을 지정하지 않았으면 게이트웨이 목록에서 고른다 (시험용 mock 제외) */
-  async function pickModel() {
-    if (model) return model;
-    const r = await fetch(`${llmUrl}/v1/models`, {
-      headers: auth,
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!r.ok) throw new Error(`LiteLLM /v1/models ${r.status}`);
-    const ids = (await r.json()).data.map((m) => m.id);
-    model = ids.find((id) => !/mock/i.test(id)) ?? null;
-    if (!model) throw new Error('LiteLLM 에 쓸 수 있는 모델이 없습니다');
-    return model;
-  }
+  const { url: llmUrl, auth, pickModel } = createLlm(env);
 
   /** 지금까지 받은 글에서 화면에 내보내도 되는 부분 — NO_ANSWER 와 끝의 SOURCES: 줄은 내보내지 않는다 */
   function visible(out) {

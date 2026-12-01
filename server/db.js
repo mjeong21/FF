@@ -2,11 +2,12 @@
 // 테이블이 작아(수십~수백 행) 통째로 읽고 서버에서 묶는다. 쓰기는 id 기준 upsert, 지우기는 전체 비우기만 있다.
 //   createStore(env, { name, tables: [...], seed: () => ({ <table>: rows }), seedWhenEmpty: <table> })
 //   seedWhenEmpty 테이블이 비어 있으면 처음 한 번 seed() 를 넣는다. 30초마다 Supabase 를 다시 확인한다.
-import { remove, selectAll, supabaseConfig, upsert } from './supabase.js';
+//   seed 는 없어도 된다(빈 테이블로 시작). claim · putNew 는 여러 프로세스가 같은 행을 다툴 때 쓴다.
+import { insertNew, remove, selectAll, supabaseConfig, update, upsert } from './supabase.js';
 
 const PROBE_EVERY = 30_000;
 
-export function createStore(env, { name, tables, seed, seedWhenEmpty }) {
+export function createStore(env, { name, tables, seed = () => ({}), seedWhenEmpty }) {
   const cfg = supabaseConfig(env);
   let mode = null; // 'supabase' | 'memory'
   let reason = cfg.ready ? null : 'SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY 가 없습니다';
@@ -72,6 +73,31 @@ export function createStore(env, { name, tables, seed, seedWhenEmpty }) {
         if (i >= 0) mem[table][i] = { ...mem[table][i], ...row };
         else mem[table].push({ ...row });
       }
+    },
+    /**
+     * 조건부 수정: id 가 같고 where 의 값이 모두 같은 행만 patch 한다. 고친 행 또는 null.
+     * 둘이 동시에 불러도 한쪽만 행을 받는다 (작업 집기)
+     */
+    async claim(table, id, where, patch) {
+      await ensure();
+      if (mode === 'supabase') {
+        const filter = [['id', id], ...Object.entries(where)]
+          .map(([k, v]) => `${k}=eq.${encodeURIComponent(v)}`)
+          .join('&');
+        return (await update(cfg, table, filter, patch))[0] ?? null;
+      }
+      const row = mem[table].find((r) => r.id === id);
+      if (!row || Object.entries(where).some(([k, v]) => row[k] !== v)) return null;
+      Object.assign(row, patch);
+      return { ...row };
+    },
+    /** 같은 id 가 없을 때만 넣는다. 넣었으면 그 행, 이미 있으면 null */
+    async putNew(table, row) {
+      await ensure();
+      if (mode === 'supabase') return insertNew(cfg, table, row);
+      if (mem[table].some((r) => r.id === row.id)) return null;
+      mem[table].push({ ...row });
+      return { ...row };
     },
     /** id 로 한 행을 지운다 */
     async del(table, id) {
