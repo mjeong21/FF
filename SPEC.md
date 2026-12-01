@@ -35,7 +35,9 @@
 | 차트 | 자체 HTML 컴포넌트 (`components/charts/`) | 현재 막대형만 필요해 Recharts 미도입. 추이(라인) 차트가 필요해지면 Recharts 도입. 색상은 `--chart-*` 토큰만 사용 (§4.5) |
 | 유틸 | **clsx** + **tailwind-merge** → `cn()` | 클래스 병합 |
 | 날짜 | **date-fns** | 표시 형식은 `YYYY.MM.DD` 고정 (§9) |
-| 목업 API | **MSW 2 (Mock Service Worker)** | 백엔드 없이 개발, 실제 API로 교체 용이. `VITE_USE_MOCKS=false` 로 해제 |
+| 목업 API | **MSW 2 (Mock Service Worker)** | 백엔드 없이 개발, 실제 API로 교체 용이. `VITE_USE_MOCKS=false` 로 해제. 실제 서버로 옮긴 경로(현재 `/api/offboarding`)는 MSW 핸들러에서 빼고 Vite 프록시로 보낸다 |
+| API 서버 | **Node.js + Express 5** (`server/`) | AI 에이전트 · 실제 데이터 처리. 자세한 규칙은 §14 |
+| AI | **OpenAI SDK** (`openai` 6.x, Responses API) — 기본 / **Anthropic SDK** (`@anthropic-ai/sdk`, Tool Runner) — 선택 | `.env` 의 `AI_PROVIDER` 로 고른다. 기본 모델 `gpt-6.2-astra` (Claude 는 `claude-opus-5-5`). API 키는 서버에만 둔다 (§14). openai 7.x 는 Node 22 이상이라 6.x 로 고정 |
 | 품질 | ESLint (flat config) + Prettier + `prettier-plugin-tailwindcss` | 클래스 자동 정렬 |
 | 테스트 | Vitest + React Testing Library | 핵심 컴포넌트·유틸 위주 |
 
@@ -81,6 +83,8 @@ src/
 │  └─ constants.js          # 상태 enum, 역할, 라벨 맵
 ├─ mocks/                   # MSW handlers + data/*.js fixture
 └─ stores/                  # uiStore(역할·테마·사이드바), toastStore
+server/                     # Node API 서버 (§14) — index.js, offboarding/
+
 ```
 
 - 파일명: 컴포넌트 `PascalCase.jsx`, 그 외 `camelCase.js`
@@ -564,7 +568,7 @@ export const formatPercent = (n, digits = 1) =>
 | `/onboarding/faq` | └ 자주 묻는 질문 순위 (HR 전용) | AI 질문 패턴 분석, 질문 빈도 TOP 5·가이드 출처·응답 상태 |
 | `/probation` | 수습평가 (Probation Review) · MISSION 03 | 대상자 목록(포지션 필터) → AI 평가 질문 초안·HR 확정 → 평가 취합·AI 요약 → 리더 최종 판단 (`features/probation`) |
 | `/one-on-one` | 원온원 (1:1 Meeting) · MISSION 04 | Notion 동기화 상태, AI 키워드, 팀별 이슈 누적 막대, 면담 기록·AI 차기 질문, 후속 조치 등록 (`features/one-on-one`) |
-| `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | AI 퇴사 사유 분류, 조직별 분포·반복 패턴, 익명 인터뷰 기록, AI 보고서 → HR 수정 → 리더 전달 (`features/offboarding`) |
+| `/offboarding` | 오프보딩 (Offboarding) · MISSION 05 | **실제 API 연동.** 분석 에이전트 실행·진행 로그 → AI 사유 분류 · 조직별 현황 → 익명 퇴사 기록(상세: 정리본 + 분류 근거) → AI 보고서 원본 → HR 검토·수정 → 리더 전달 → 리더 후속 조치 기록 (`features/offboarding`, `server/offboarding`) |
 
 - 데이터: 채용·수습평가·원온원·오프보딩도 목업이 아니라 서버(`GET /api/<mission>`, `server/missionService.js` → Supabase)에서 읽는다. 화면에 들어올 때마다 새로 읽고, 저장·판단 버튼은 서버에 쓴 뒤 돌려받은 기록으로 화면 상태를 바꾼다(실패하면 토스트로 이유를 알린다). 조회 훅과 `sendJson` 은 `src/lib/api.js`, 예시 데이터는 `server/data/missions/`
 - Overview 는 목업이 아니라 서버(`GET /api/overview`, Supabase `hr_work_items`)의 집계다. 지표 4개·미션 카드 배지는 업무 항목 수에서 계산된다. 대기 목록은 기한이 오늘이거나 지난 건만 보여 주고(`오늘 N건 · 전체 대기 M건`), 기한 열에 `YYYY.MM.DD` 와 지났으면 `기한 지남`(error pill)을 표시한다
@@ -627,3 +631,62 @@ export const formatPercent = (n, digits = 1) =>
 - [ ] 버튼 라벨이 구체적 동사형 (`확인`/`제출` 단독 금지)
 - [ ] 키보드/포커스/`aria-*` 점검, 라이트·다크 양쪽 확인
 - [ ] 빈/로딩/에러 상태 구현
+- [ ] (AI 기능) AI 에 보내는 데이터가 §14.2 개인정보 원칙을 지키는지, AI 결과에 근거 검증이 있는지 확인
+
+---
+
+## 14. 백엔드 · AI 에이전트
+
+### 14.1 구성
+
+```
+React (Vite :5173) ──/api/offboarding──▶ Node API 서버 (Express :8787, server/)
+        │                                      ├ repository.js  기록 읽기 · 이름 가림 (노션 연동 시 이 파일만 교체)
+   나머지 /api/* 는 MSW 목업                     ├ agent.js       에이전트 실행 · 결과 반영
+                                               ├ tools.js       도구 정의 (AI 제공자 무관, zod 스키마)
+                                               ├ providers/     openai.js (기본) · anthropic.js — AI 호출 어댑터
+                                               ├ aggregate.js   집계 (숫자는 코드가 계산)
+                                               ├ store.js       결과 저장 (server/.data/, git 제외 → 운영 시 DB)
+                                               └ routes.js      HTTP API
+```
+
+- 실행: `npm run dev:all` (웹 + API 동시) 또는 `npm run dev` / `npm run dev:server` 따로
+- 환경 변수: 프로젝트 루트 `.env` (`.env.example` 참고) — `AI_PROVIDER`(openai 기본 · anthropic), `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_REASONING_EFFORT`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `PORT`. **API 키는 브라우저 코드·커밋에 넣지 않는다**
+- 키가 없으면 서버는 뜨지만 에이전트 실행 API 는 503 을 돌려주고, 화면은 실행 버튼을 비활성화한 채 안내한다
+
+### 14.2 개인정보 원칙 (AI 기능 공통)
+
+1. **AI 에는 필요한 층만 보낸다.** 오프보딩은 리더 공유용 「정리본」만 읽는다. 인터뷰 원문 · HR 준비 메모 · 오프더레코드는 다루지 않는다
+2. **이름은 서버에서 가린다.** 퇴사자 = 기록 ID(`EXIT-2026-06`), 언급된 사람 = 역할(`담당 리더`, `인수자`). 화면 API 응답에도 이름을 넣지 않는다
+3. **목적이 다른 값은 내보내지 않는다.** 예: 노션 「퇴직사유」는 고용보험 신고용 분류라 실제 퇴사 이유로 쓰지 않는다
+4. **에이전트 실행은 우리 서버에서 한다.** 인사 데이터가 외부 세션 저장소에 남지 않게 하기 위함
+5. **AI 제공자 쪽 보관을 끈다.** OpenAI 는 `store: false` (응답 객체 기본 30일 보관 방지). 이때 `previous_response_id` 를 쓸 수 없으므로 매 단계 `response.output` 전체(추론 항목 포함)를 순서대로 다음 `input` 에 다시 넣는다
+
+### 14.3 에이전트 설계 규칙
+
+- **AI 가 할 일과 사람이 할 일을 나눈다.** 오프보딩 기능 흐름 1~4(불러오기 · 분류 · 반복 이슈 · 인사이트)는 에이전트, 5~6(HR 검토 · 리더 전달 · 후속 기록)은 사람
+- **도구로 저장하고 서버가 검증한다.** 저장 도구는 인용문이 실제 정리본에 있는지, 참조한 기록이 분석된 기록인지 확인하고, 틀리면 거절 사유를 돌려줘 에이전트가 고치게 한다
+- **숫자는 코드가 계산한다** (`aggregate.js`). AI 는 분류와 해석만 한다
+- **실행 결과는 한꺼번에 반영한다.** 보고서까지 저장돼야 결과를 교체하고, 실패하면 이전 결과를 유지한다
+- **AI 원본(aiDraft)은 고치지 않는다.** HR 편집본(hr)을 따로 두고 화면도 `AiDraftPanel`(원본) / `HumanReviewPanel`(편집)으로 나눈다 (§8.2)
+- **AI 제공자 추가:** `providers/<id>.js` 에 `{ id, label, keyName, model, hasCredentials, run({ system, prompt, tools, log }), describeError }` 를 구현하고 `agent.js` 의 PROVIDERS 에 등록한다. 도구 입력은 어댑터가 zod 스키마로 검증한 뒤 `run` 에 넘긴다
+- OpenAI (기본): `gpt-6.2-astra`, `reasoning.effort: high`, 함수 `strict: false` + 서버 zod 검증, 반복 상한 40회, `status: incomplete` · `refusal` 은 실패 처리
+- Claude (선택): `claude-opus-5-5`, `effort: high`, 거절 시 서버 측 대체 모델(`fallbacks: "default"`), `max_iterations: 40`
+- 역할 검사는 지금 요청 본문의 `by` 값으로만 한다. **운영 전 로그인 사용자 권한으로 바꿔야 한다**
+
+### 14.4 오프보딩 API
+
+| 메서드 · 경로 | 단계 | 설명 |
+|---|---|---|
+| `GET /api/offboarding` | — | 기록(이름 없음) · 집계 · 보고서 · 과제 · 마지막 실행 · 키 설정 여부 |
+| `GET /api/offboarding/records/:id` | — | 익명화된 정리본 + AI 분류 근거 |
+| `POST /api/offboarding/agent/runs` | 1~4 | 에이전트 실행 시작 (202). 키 없음 503, 실행 중 409 |
+| `GET /api/offboarding/agent/runs/:id` | 1~4 | 실행 상태 · 진행 로그 (화면이 1.5초 간격으로 조회) |
+| `PUT /api/offboarding/report/review` | 5 | HR 검토본 저장 (요약 · 과제 · 담당 · 기한 · 포함 여부) |
+| `POST /api/offboarding/report/deliver` | 6 | 포함한 과제를 리더에게 전달 (HR 검토 저장 · 기한 필수) |
+| `PATCH /api/offboarding/tasks/:id` | 6 | 후속 기록. 상태 변경은 현업 리더만, 메모는 양쪽 |
+
+### 14.5 데이터 (`server/offboarding/data/`)
+
+- 노션 「퇴사자 관리 DB」 + 「퇴사 인터뷰 페이지(정리본)」 구조를 본뜬 로컬 파일
+- `EXIT-2026-06`(탁예린)만 제공 자료 기반이고, 나머지 4건의 인터뷰는 **에이전트 개발용 가상 기록**이다. 실제 데이터 연결 시 교체한다

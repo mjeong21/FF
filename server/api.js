@@ -55,7 +55,6 @@ const API_PREFIXES = [
   '/api/recruiting',
   '/api/probation',
   '/api/one-on-one',
-  '/api/offboarding',
   '/api/missions',
   '/api/jobs',
   '/api/notifications',

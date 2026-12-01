@@ -1,0 +1,89 @@
+{
+  "_source": "노션 「퇴사자 관리 DB」 구조를 본뜬 로컬 데이터. 개인정보 칸(영문명·성별·생년월일·메일)은 두지 않는다. EXIT-2026-06(탁예린)만 제공 자료 기반이고 나머지는 에이전트 개발용 가상 기록이다.",
+  "records": [
+    {
+      "id": "EXIT-2026-01",
+      "name": "주서윤",
+      "employmentType": "정규직",
+      "workType": "풀타임",
+      "division": "콘텐츠개발본부",
+      "team": "교육콘텐츠팀",
+      "position": "매니저",
+      "role": "구성원",
+      "joinedAt": "2024-03-04",
+      "exitDate": "2026-02-27",
+      "endType": "퇴직",
+      "interview": { "file": "EXIT-2026-01.md", "date": "2026-02-23" }
+    },
+    {
+      "id": "EXIT-2026-02",
+      "name": "변하은",
+      "employmentType": "계약직",
+      "workType": "풀타임",
+      "division": "교육운영본부",
+      "team": "교육운영팀",
+      "position": "매니저",
+      "role": "구성원",
+      "joinedAt": "2025-04-01",
+      "exitDate": "2026-03-31",
+      "endType": "계약기간 만료",
+      "interview": null
+    },
+    {
+      "id": "EXIT-2026-03",
+      "name": "남도윤",
+      "employmentType": "정규직",
+      "workType": "풀타임",
+      "division": "영업본부",
+      "team": "파트너영업팀",
+      "position": "매니저",
+      "role": "구성원",
+      "joinedAt": "2025-10-13",
+      "exitDate": "2026-05-29",
+      "endType": "퇴직",
+      "interview": { "file": "EXIT-2026-03.md", "date": "2026-05-26" }
+    },
+    {
+      "id": "EXIT-2026-04",
+      "name": "권태오",
+      "employmentType": "정규직",
+      "workType": "풀타임",
+      "division": "프로덕트본부",
+      "team": "플랫폼개발팀",
+      "position": "선임",
+      "role": "구성원",
+      "joinedAt": "2023-07-03",
+      "exitDate": "2026-07-31",
+      "endType": "퇴직",
+      "interview": { "file": "EXIT-2026-04.md", "date": "2026-07-27" }
+    },
+    {
+      "id": "EXIT-2026-05",
+      "name": "모지안",
+      "employmentType": "정규직",
+      "workType": "풀타임",
+      "division": "교육운영본부",
+      "team": "교육운영팀",
+      "position": "매니저",
+      "role": "구성원",
+      "joinedAt": "2025-02-03",
+      "exitDate": "2026-09-30",
+      "endType": "퇴직",
+      "interview": { "file": "EXIT-2026-05.md", "date": "2026-09-24" }
+    },
+    {
+      "id": "EXIT-2026-06",
+      "name": "탁예린",
+      "employmentType": "정규직",
+      "workType": "풀타임",
+      "division": "영업본부",
+      "team": "B2B 영업팀",
+      "position": "매니저",
+      "role": "구성원",
+      "joinedAt": "2025-09-01",
+      "exitDate": "2026-10-31",
+      "endType": "퇴직",
+      "interview": { "file": "EXIT-2026-06.md", "date": "2026-10-28" }
+    }
+  ]
+}

@@ -41,6 +41,8 @@ npm test                      # node --test tests/ (한 파일만: node --test t
 
 **데이터 흐름.** 모든 화면이 실제 서버 코드와 DB를 쓴다 — `/api/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다(MSW 핸들러 목록은 비어 있다). API 전체는 [docs/api-design.md](docs/api-design.md).
 
+**오프보딩 화면은 예외다.** 김혜정 님의 별도 API 서버(`server/index.js` + `server/offboarding/`, Express, 포트 8787, `npm run dev:server` 또는 `npm run dev:all`)가 `/api/offboarding/*`에 응답하고 Vite가 proxy로 넘긴다(`vite.config.js`). 이 서버는 `.env.local`이 아니라 `.env`를 읽고, 결과를 `server/.data/`의 JSON 파일에 저장하며, AI 제공자 기본값이 OpenAI다(`AI_PROVIDER`). `server/api.js`는 `/api/offboarding`을 더 이상 받지 않으므로 `missionService`의 오프보딩 함수는 Overview 업무 항목 연결에만 남아 있다. 공용 `sendJson`의 인자 순서는 `(method, url, body)`다.
+
 **채용·수습평가·원온원·오프보딩**은 `server/missionService.js` 하나가 맡는다(테이블은 SQL 5절, 예시 데이터는 `server/data/missions/`). 열 이름은 API 필드를 snake_case로 바꾼 것이라 `TABLES` 표에 필드를 추가하고 SQL에 열을 추가하면 된다. 화면은 받은 데이터를 `useState` 초깃값으로 쓰므로 조회 훅이 캐시 없이 매번 새로 읽고(`src/lib/api.js`의 `fresh`), 쓰기는 `sendJson`으로 보낸 뒤 서버가 돌려준 기록으로 상태를 바꾼다. 지원자·수습 대상자·오프보딩 보고서의 검토 단계가 바뀌면 `source_ref`가 같은 Overview 업무 항목의 단계도 바뀐다(`overviewService.syncLinked`). «AI 분석 실행»·«질문 재생성»·«Notion 재동기화»는 작업을 등록하고 바로 답한다(아래).
 
 **AI 작업 · 알림 · 정기 실행**([docs/jobs-design.md](docs/jobs-design.md)). 부품은 `server/compose.js`가 조립하고 웹 앱(`server/api.js`)과 워커(`scripts/worker.mjs`)가 같은 조립을 쓴다.

@@ -3,9 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 export async function fetchJson(url, init) {
   const res = await fetch(url, init);
   if (!res.ok) {
-    // 서버가 { error: { message } } 로 이유를 알려 주면 그 문장을 쓴다
+    // 서버가 이유를 알려 주면 그 문장을 쓴다: { error: { message } } (server/api.js) 또는 { message } (오프보딩 서버)
     const body = await res.json().catch(() => null);
-    throw new Error(body?.error?.message ?? `${res.status} ${res.statusText}`);
+    const err = new Error(
+      body?.error?.message ?? body?.message ?? `요청에 실패했습니다 (${res.status})`,
+    );
+    err.status = res.status;
+    throw err;
   }
   return res.json();
 }
@@ -60,8 +64,7 @@ export const useProbation = () =>
   useQuery({ queryKey: ['probation'], queryFn: () => fetchJson('/api/probation'), ...fresh });
 export const useOneOnOne = () =>
   useQuery({ queryKey: ['one-on-one'], queryFn: () => fetchJson('/api/one-on-one'), ...fresh });
-export const useOffboarding = () =>
-  useQuery({ queryKey: ['offboarding'], queryFn: () => fetchJson('/api/offboarding'), ...fresh });
+// 오프보딩 조회 · 쓰기는 src/features/offboarding/api.js (오프보딩 API 서버, vite.config.js proxy)
 
 /** 목업 AI 실행 지연 */
 export const simulateAi = (ms = 1200) => new Promise((r) => setTimeout(r, ms));
