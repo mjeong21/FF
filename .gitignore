@@ -58,3 +58,6 @@ ehthumbs.db
 tmp/
 
 # 참고: public/mockServiceWorker.js 는 MSW 권장에 따라 커밋한다 (무시하지 않음)
+
+# ── 서버 로컬 저장소 (분석 결과 · 개선 과제) ──
+server/.data/
