@@ -240,7 +240,7 @@ function Probation({ data }) {
         {!records && (
           <Card>
             {loadError
-              ? '브라우저에 저장된 평가를 불러오지 못했습니다.'
+              ? '저장된 평가를 서버에서 불러오지 못했습니다.'
               : '평가 기록을 불러오는 중입니다.'}
           </Card>
         )}
@@ -408,8 +408,12 @@ function TargetDetail({
   };
   const save = () =>
     run(async () => {
-      await saveReview(review);
-      setMessage('이 브라우저에 저장했습니다.');
+      const saved = await saveReview(review);
+      setMessage(
+        saved.store === 'supabase'
+          ? 'Supabase에 저장했습니다.'
+          : '서버 메모리에만 저장했습니다. 서버를 다시 띄우면 사라집니다.',
+      );
     });
   const generate = (sources, selectedRoles) =>
     run(async () => {
@@ -605,7 +609,7 @@ function TargetDetail({
           )}
           {!isExample && !readOnly && (
             <Button variant="secondary" disabled={busy} onClick={save}>
-              브라우저에 저장
+              Supabase에 저장
             </Button>
           )}
           <Button

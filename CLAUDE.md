@@ -41,9 +41,9 @@ npm test                      # node --test tests/ (한 파일만: node --test t
 
 **데이터 흐름.** 모든 화면이 실제 서버 코드와 DB를 쓴다 — `/api/*`는 MSW가 아니라 Vite 서버 미들웨어(`server/api.js`)가 응답하고 Supabase에 저장한다(MSW 핸들러 목록은 비어 있다). API 전체는 [docs/api-design.md](docs/api-design.md).
 
-**오프보딩 화면은 예외다.** 김혜정 님의 별도 API 서버(`server/index.js` + `server/offboarding/`, Express, 포트 8787, `npm run dev:server` 또는 `npm run dev:all`)가 `/api/offboarding/*`에 응답하고 Vite가 proxy로 넘긴다(`vite.config.js`). 이 서버는 `.env.local`이 아니라 `.env`를 읽고, 결과를 `server/.data/`의 JSON 파일에 저장하며, AI 제공자 기본값이 OpenAI다(`AI_PROVIDER`). `server/api.js`는 `/api/offboarding`을 더 이상 받지 않으므로 `missionService`의 오프보딩 함수는 Overview 업무 항목 연결에만 남아 있다. 공용 `sendJson`의 인자 순서는 `(method, url, body)`다.
+**오프보딩 화면은 예외다.** 김혜정 님의 별도 API 서버(`server/index.js` + `server/offboarding/`, Express, 포트 8787, `npm run dev:server` 또는 `npm run dev:all`)가 `/api/offboarding/*`에 응답하고 Vite가 proxy로 넘긴다(`vite.config.js`). 이 서버는 `.env.local`을 먼저, `.env`를 그다음에 읽고(`server/env.js`), 결과를 `server/.data/`의 JSON 파일에 저장하며, AI 제공자 기본값이 OpenAI다(`AI_PROVIDER`). `server/api.js`는 `/api/offboarding`을 더 이상 받지 않으므로 `missionService`의 오프보딩 함수는 Overview 업무 항목 연결에만 남아 있다. 공용 `sendJson`의 인자 순서는 `(method, url, body)`다.
 
-**수습평가 화면도 서버 쓰기를 쓰지 않는다.** 김정석 님의 화면(`src/features/probation/`)은 `GET /api/probation`으로 예시 대상자만 읽고, 데이터팩 사례 4건은 화면 코드(`companyCases.js`)에 들어 있으며, 진행 기록은 브라우저 IndexedDB에 저장하고, AI는 브라우저에서 이 PC의 Ollama(`127.0.0.1:11434`, `qwen3:4b-instruct`)를 직접 부른다(`llm.js`, 테스트 `node --test src/features/probation/llm.test.js`). 서버의 수습평가 쓰기 API와 `probation.criteria` 작업은 남아 있지만 이 화면이 부르지 않는다.
+**수습평가 화면**(김정석 님, `src/features/probation/`)은 `GET /api/probation`으로 예시 대상자를 읽고, 데이터팩 사례 4건은 화면 코드(`companyCases.js`)에 들어 있다. 진행 기록은 `storage.js` → `GET /api/probation/reviews`·`PUT /api/probation/reviews/<id>` → Supabase `probation_reviews`(SQL 8절, 기록 한 건을 jsonb로 통째로)에 저장한다. AI는 `llm.js`의 `providers.server` → `POST /api/probation/llm` → **OpenAI**(`server/probationReviews.js`, 키 `OPENAI_API_KEY`, 모델 `OPENAI_MODEL`)이고, 결과 검증은 화면이 한다(테스트 `node --test src/features/probation/llm.test.js`). 서버의 예전 수습평가 쓰기 API와 `probation.criteria` 작업은 남아 있지만 이 화면이 부르지 않는다.
 
 **채용·수습평가·원온원·오프보딩**은 `server/missionService.js` 하나가 맡는다(테이블은 SQL 5절, 예시 데이터는 `server/data/missions/`). 열 이름은 API 필드를 snake_case로 바꾼 것이라 `TABLES` 표에 필드를 추가하고 SQL에 열을 추가하면 된다. 화면은 받은 데이터를 `useState` 초깃값으로 쓰므로 조회 훅이 캐시 없이 매번 새로 읽고(`src/lib/api.js`의 `fresh`), 쓰기는 `sendJson`으로 보낸 뒤 서버가 돌려준 기록으로 상태를 바꾼다. 지원자·수습 대상자·오프보딩 보고서의 검토 단계가 바뀌면 `source_ref`가 같은 Overview 업무 항목의 단계도 바뀐다(`overviewService.syncLinked`). «AI 분석 실행»·«질문 재생성»·«Notion 재동기화»는 작업을 등록하고 바로 답한다(아래).
 
@@ -151,7 +151,7 @@ npm test                      # node --test tests/ (한 파일만: node --test t
 1. **자료에 없으면 답을 만들지 않고 HR 담당자에게 넘긴다.** 검색 결과가 약하면 escalate 경로로 보낸다.
 2. **모든 답에 출처(파일·절)를 붙인다.** 규정 문구·날짜·금액은 지식베이스 값만 쓰고 LLM이 지어내지 않게 한다.
 3. **문서끼리 어긋난 주제**(`08_개정이력.md` 6절)는 한쪽으로 단정하지 않고 «문서끼리 다름»으로 표시해 HR에 넘긴다. **시행일이 걸린 변경**(4절, 2026-12-01)은 전·후를 함께 보여 준다.
-4. **LLM은 Claude만 승인돼 있다.** LiteLLM 뒤의 실제 모델은 `anthropic/*`만 쓴다. 임베딩은 로컬 BGE-M3라 허용 범위이고, 외부 임베딩 API는 쓰지 않는다.
+4. **LLM은 Claude만 승인돼 있다.** (예외: 오프보딩 에이전트와 수습평가는 팀 결정으로 OpenAI를 쓴다 — 2026-12-01. 온보딩·채용·원온원은 Claude 그대로다.) LiteLLM 뒤의 실제 모델은 `anthropic/*`만 쓴다. 임베딩은 로컬 BGE-M3라 허용 범위이고, 외부 임베딩 API는 쓰지 않는다.
 5. **AI 입력에 넣지 않는 것:** 연봉·처우, 주민번호·연락처·주소, API 키. 이름은 번호(`구성원-07`)로 바꾼다. 규정·체크리스트 양식·안내 자료는 개인정보가 없어 그대로 넣어도 된다.
 6. **로컬(127.0.0.1) 실행만.** 외부 웹 배포는 고객사 승인이 필요하므로 배포를 전제로 한 설정을 기본값으로 만들지 않는다.
 7. 판정은 사람이 한다 — 챗봇을 포함한 모든 AI 결과는 초안·안내이고, 화면에서 AI 산출물로 구분돼 보여야 한다.

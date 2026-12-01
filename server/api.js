@@ -20,6 +20,8 @@
 //   GET   /api/probation                          POST  /api/probation/targets/<id>/criteria/regenerate
 //   POST  /api/probation/targets/<id>/criteria/confirm { items }
 //   POST  /api/probation/targets/<id>/decision { status, note }
+//   GET   /api/probation/reviews                  PUT   /api/probation/reviews/<id> { …평가 기록 }
+//   POST  /api/probation/llm { system, input, schema } → { text, model }   (OpenAI)
 //   GET   /api/one-on-one                         POST  /api/one-on-one/sync
 //   POST  /api/one-on-one/actions { title, owner, due, recordId? }   PATCH /api/one-on-one/actions/<id> { status }
 //   GET   /api/offboarding                        PATCH /api/offboarding/report { hrText }
@@ -39,6 +41,7 @@
 //   GET  /api/cron                               POST /api/cron/<name>/run   일정 하나를 지금 한 번
 //   GET  /api/notifications?sourceRef=&status=&kind=   쌓인 알림 (보내는 방법은 지금 기록만: log)
 import { readFileSync } from 'node:fs';
+import { createProbationReviews } from './probationReviews.js';
 import { createServices } from './compose.js';
 import { ApiError } from './overviewService.js';
 import { checkRole } from './roles.js';
@@ -107,6 +110,7 @@ export function hrApi(env = process.env) {
   const loadSuggestions = createSuggestionLoader(env);
 
   const services = createServices(env);
+  const probation = createProbationReviews(env);
   const { onboarding, overview, missions, queue, outbox } = services;
 
   const send = (res, status, data) => {
@@ -272,6 +276,13 @@ export function hrApi(env = process.env) {
     };
     let x;
     const ctx = { role: req.hrRole };
+    // 수습평가 화면의 진행 기록(Supabase probation_reviews)과 AI 호출(OpenAI). server/probationReviews.js
+    if (m === 'GET' && path === '/api/probation/reviews')
+      return ok(probation.list().then((r) => ({ ...r, ai: probation.aiInfo() })));
+    if (m === 'PUT' && (x = id(/^\/api\/probation\/reviews\/([^/]+)$/)))
+      return ok(probation.save(x, await readJson(req, 1_000_000), ctx));
+    if (m === 'POST' && path === '/api/probation/llm')
+      return ok(probation.generate(await readJson(req, 1_000_000)));
     if (m === 'GET') {
       if ((x = id(/^\/api\/recruiting\/resumes\/([^/]+)\/original$/)))
         return ok(missions.getOriginal(x, ctx));
@@ -390,7 +401,7 @@ export function hrApi(env = process.env) {
           error: { code: 'not_found', message: `없는 API 입니다: ${req.method} ${path}` },
         });
     } catch (e) {
-      const status = e instanceof ApiError ? e.status : 500;
+      const status = e instanceof ApiError || Number.isInteger(e?.status) ? e.status : 500;
       if (status >= 500) console.warn(`[api] ${req.method} ${path}: ${e.message}`);
       if (res.headersSent) return res.end();
       send(res, status, {

@@ -533,6 +533,18 @@ alter table public.onboarding_checklist_progress
   add column if not exists rechecked_at   date;
 alter table public.onboarding_hires
   add column if not exists confirmed_at   date;    -- 합격 확정일 (기한 계산 기준)
+
+-- ── 8. 수습평가 화면의 진행 기록 ──────────────────────────────────────────────
+-- 화면(src/features/probation)이 만든 평가 기록 한 건을 통째로 둔다 (기준 · 평가자 · 응답 · 결정 이력). server/probationReviews.js
+-- 다른 테이블과 따로 묶여 있어, 이 절을 실행하기 전에는 이 기록만 서버 메모리에 있고 나머지 저장은 그대로 동작한다.
+create table if not exists public.probation_reviews (
+  id            text primary key,                  -- 화면의 평가 대상 id
+  data          jsonb not null,                    -- 평가 기록 전체
+  updated_role  text,                              -- 저장한 역할 (x-hr-role, 없으면 null)
+  updated_at    timestamptz not null default now()
+);
+alter table public.probation_reviews enable row level security;
+grant select, insert, update, delete on public.probation_reviews to service_role;
 ```
 
 </details>

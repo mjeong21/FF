@@ -16,9 +16,9 @@ test('리더 항목별 점수만 확정된 비중과 환산표로 계산', () =>
 });
 
 test('회사 항목명을 유지하고 중복 질문과 제공하지 않은 출처를 제외한다', async () => {
-  const original = providers.local.generate;
+  const original = providers.server.generate;
   try {
-    providers.local.generate = async () =>
+    providers.server.generate = async () =>
       JSON.stringify({
         items: [
           { id: 'Q1', source: 'S1', question: '합의한 업무 목표를 어느 정도 달성했나요?' },
@@ -38,7 +38,7 @@ test('회사 항목명을 유지하고 중복 질문과 제공하지 않은 출�
     assert.ok(items.slice(1).every((item) => item.source === '리더 평가 폼'));
     assert.equal(missing.length, 4);
   } finally {
-    providers.local.generate = original;
+    providers.server.generate = original;
   }
 });
 
@@ -81,9 +81,9 @@ test('기업 사례는 문서의 회신 상태와 점수·결정을 그대로 �
 });
 
 test('분석은 실제 제출 근거 ID가 붙은 항목만 표시한다', async () => {
-  const original = providers.local.generate;
+  const original = providers.server.generate;
   try {
-    providers.local.generate = async () =>
+    providers.server.generate = async () =>
       JSON.stringify({
         items: [
           { section: '강점', text: '실제 응답 근거', evidence: ['E1'] },
@@ -94,7 +94,7 @@ test('분석은 실제 제출 근거 ID가 붙은 항목만 표시한다', async
     assert.equal(result.length, 1);
     assert.deepEqual(result[0].evidence, ['E1']);
   } finally {
-    providers.local.generate = original;
+    providers.server.generate = original;
   }
 });
 
@@ -106,13 +106,13 @@ test('기존에 저장한 채용 공통 자료를 수습 양식으로 바꾸고 
   });
   assert.equal(source.kind, 'standard');
   assert.ok(!source.text.includes('1차 면접'));
-  const original = providers.local.generate;
+  const original = providers.server.generate;
   try {
-    providers.local.generate = async () => assert.fail('기본 문항은 모델에서 생성하지 않습니다.');
+    providers.server.generate = async () => assert.fail('기본 문항은 모델에서 생성하지 않습니다.');
     const result = await generateQuestions([source], ['리더']);
     assert.equal(result.items.length, 5);
     assert.ok(result.items.every((item) => item.source === '리더 평가 폼'));
   } finally {
-    providers.local.generate = original;
+    providers.server.generate = original;
   }
 });

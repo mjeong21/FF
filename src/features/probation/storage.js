@@ -1,28 +1,10 @@
-const DB = 'probation-review-demo';
+import { fetchJson, sendJson } from '@/lib/api';
 
-function database() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('reviews', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
+// 수습평가 진행 기록 저장소 — 서버(server/probationReviews.js)를 거쳐 Supabase probation_reviews 에 둔다.
+// 테이블이 아직 없으면 서버가 메모리에 두고 store 가 'memory' 로 온다 (서버를 다시 띄우면 사라진다).
+const BASE = '/api/probation/reviews';
 
-async function transact(mode, action) {
-  const db = await database();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction('reviews', mode);
-      const request = action(tx.objectStore('reviews'));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error('저장이 취소되었습니다.'));
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export const loadReviews = () => transact('readonly', (store) => store.getAll());
-export const saveReview = (review) => transact('readwrite', (store) => store.put(review));
+export const loadReviews = async () => (await fetchJson(BASE)).items;
+/** @returns {{ id, updatedAt, store: 'supabase' | 'memory' }} */
+export const saveReview = (review) =>
+  sendJson('PUT', `${BASE}/${encodeURIComponent(review.id)}`, review);
